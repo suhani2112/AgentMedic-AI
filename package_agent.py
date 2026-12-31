@@ -8,7 +8,7 @@ NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.+-]+)?")
 
 
-def lookup(name, monitor, client, on_forecast=None):
+def lookup(name, monitor, client, on_forecast=None, on_result=None):
     if not NAME.fullmatch(name):
         raise ValueError("Use a lowercase unscoped package name")
 
@@ -38,7 +38,7 @@ def lookup(name, monitor, client, on_forecast=None):
 
     return monitor.read("npm.metadata", lambda: read(f"https://registry.npmjs.org/{name}/latest"),
                         valid, fallback=lambda: read(f"https://cdn.jsdelivr.net/npm/{name}@latest/package.json"),
-                        on_forecast=on_forecast)
+                        on_forecast=on_forecast, on_result=on_result)
 
 
 if __name__ == "__main__":

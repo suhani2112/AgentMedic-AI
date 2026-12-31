@@ -43,5 +43,11 @@ with sync_playwright() as p:
     page.fill("#payload", '{"sku":"AX7","stock":19}')
     page.click("#check")
     assert "Human review" in page.inner_text("#decision")
+    page.click("#statsTab")
+    assert int(page.inner_text("#total")) >= 6
+    page.select_option("#scope", "Fault test")
+    assert int(page.inner_text("#fixed")) >= 2
+    assert page.locator("#bars div").count() >= 4
+    assert page.evaluate("document.body.scrollWidth <= 390")
     assert not errors, errors
     browser.close()

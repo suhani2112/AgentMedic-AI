@@ -5,7 +5,8 @@ from contextlib import closing
 from typing import Literal
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
-from pathlib import Path
+from dashboard import dashboard
+from functools import lru_cache
 from collections import deque
 import time
 from pydantic import BaseModel, Field
@@ -46,14 +47,14 @@ class Demo(Window):
     sku: Literal["AX7", "KR2"] = "AX7"
 
 
+@lru_cache(maxsize=2)
+def page_html(public):
+    return dashboard(server=True, public=public)
+
+
 @app.get("/")
 def home():
-    page = Path("index.html").read_text()
-    page = page.replace("</header>", "</header>" + Path("server_panel.html").read_text())
-    if PUBLIC:
-        page = page.replace("Shared demo history", "This tab only")
-        page = page.replace('data-history="shared"', 'data-history="tab"')
-    return HTMLResponse(page)
+    return HTMLResponse(page_html(PUBLIC))
 
 
 @app.get("/health")
@@ -99,14 +100,14 @@ def package(name: str):
     if not NAME.fullmatch(name):
         raise HTTPException(422, "Expected an unscoped lowercase package name")
     monitor = Monitor(os.getenv("TELEMETRY_PATH", "telemetry.db"))
-    scores = []
+    scores, events = [], []
     try:
         with httpx.Client() as client:
-            data = lookup(name, monitor, client, scores.append)
+            data = lookup(name, monitor, client, scores.append, events.append)
     except httpx.HTTPStatusError as exc:
         code = exc.response.status_code
         raise HTTPException(code if code in (404, 429) else 502,
                             "Registry declined the read. No metadata accepted.") from exc
     except (httpx.HTTPError, ValueError, ConnectionError, TimeoutError) as exc:
         raise HTTPException(502, "Unable to verify metadata. Review the source.") from exc
-    return {"result": data, "prior_risk": scores[0], "training": "synthetic"}
+    return {"result": data, "execution": events[0], "prior_risk": scores[0], "training": "synthetic"}

@@ -1,34 +1,19 @@
-<style>
-[hidden]{display:none!important}#tabs{justify-content:flex-start;margin:22px 0;gap:8px}
-#tabs button{width:auto;margin:0;font-size:14px;background:#192a40;color:#aec3dd}
-#tabs button[aria-pressed=true]{color:#072b26;background:#62e2c1}
-#lab h1{margin-top:0}#live h1{margin:10px 0;line-height:1.1}
-#live main{grid-template-columns:minmax(0,4fr) minmax(0,6fr)}#live section{overflow-wrap:anywhere}
-#live h2{font-size:19px}#live p{font-size:14px;margin:8px 0 18px}
-#live .secondary{background:#253951;color:#e1f2ff}
-#live small{letter-spacing:1px}#events{font-size:14px;padding-left:22px}
-#events li{border-bottom:1px solid #27394e}#answer{font-size:22px;display:block;margin:10px 0}
-#guide{padding:16px;border-radius:12px;background:#0b1725;white-space:pre-line}
-#logbook{margin:18px 0}#logbook p{margin:0;padding:10px 0;border-bottom:1px solid #27394e}
-@media(max-width:700px){#live main{grid-template-columns:1fr}#live h1{font-size:35px}}
-</style>
-<nav id="tabs"><button id="liveTab" aria-pressed="true">Live agent</button><button id="labTab" aria-pressed="false">Recovery lab</button></nav>
 <div id="live">
-<small>01 / PACKAGE MONITOR</small>
-<h1>Watch a tool call recover</h1>
-<p>Check a public npm package version. The agent reads metadata only. It never installs packages.</p>
+<small>PACKAGE MONITOR</small>
+<h1>Agent monitor</h1>
+<p>Verify a package version or test how the agent handles a failed read.</p>
 <main>
 <form id="lookup">
 <h2>Run a check</h2>
 <label>Public npm package<input id="pkg" value="express" maxlength="80" required autocomplete="off" pattern="[a-z0-9][a-z0-9._\-]{0,79}" title="Lowercase unscoped npm name, e.g. react"></label>
-<label>First read<select id="mode">
+<label>Execution mode<select id="mode">
 <option value="normal">Live registry</option>
 <option value="timeout">Test · first read times out</option>
 <option value="invalid">Test · wrong package returned</option>
 <option value="denied">Test · permission denied</option>
 <option value="offline">Test · both sources unavailable</option>
 </select></label>
-<button id="start">Check version →</button>
+<button id="start">Run check →</button>
 <p>Public names go to npm and, if needed, jsDelivr. A backup version may lag the registry. Use public names only.</p>
 <small>PRE-CALL RISK</small>
 <p id="risk">A live baseline needs one normal run. Models trained on synthetic data.</p>
@@ -51,8 +36,14 @@
 const $=id=>document.getElementById(id)
 const history=[]
 let context='',worker=null,deadline
-for(const id of ['live','lab']) $(id+'Tab').onclick=()=>{
- for(const name of ['live','lab']){
+const syncMode=()=>{
+ $('start').textContent=$('mode').value==='python'?'Run Python check →':'Run check →'
+ $('risk').textContent=$('mode').value==='python'?'Uses recent server calls. Both models are trained on synthetic data.':'Scores use previous live browser reads and synthetic training data.'
+}
+$('mode').onchange=syncMode
+syncMode()
+for(const id of ['live','lab','stats']) $(id+'Tab').onclick=()=>{
+ for(const name of ['live','lab','stats']){
   $(name).hidden=id!==name
   $(name+'Tab').setAttribute('aria-pressed',String(id===name))
  }
@@ -108,7 +99,7 @@ $('lookup').onsubmit=async e=>{
  if(worker){worker.terminate();worker=null;clearTimeout(deadline)}
  const name=$('pkg').value,mode=$('mode').value
  if(!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(name))return
- $('start').disabled=$('explain').disabled=true
+ $('mode').disabled=$('pkg').disabled=$('start').disabled=$('explain').disabled=true
  $('phase').textContent='Reading'
  $('events').replaceChildren()
  $('answer').textContent=name
@@ -124,7 +115,33 @@ $('lookup').onsubmit=async e=>{
  const start=performance.now(),faults=[]
  let status='Review',version='',source='npm',attempts=0
  try{
-  for(let i=0;i<2;i++){
+  if(mode==='python'){
+   source='FastAPI'
+   attempts=1
+   log('Python agent · live metadata read')
+   $('risk').textContent='Waiting for server telemetry…'
+   scores=null
+   try{
+    const response=await fetch('/packages/'+encodeURIComponent(name),{cache:'no-store',signal:AbortSignal.timeout(30000)})
+    if(!response.ok)throw Error(({404:'package not found',429:'rate limit',502:'upstream unavailable'})[response.status]||'unsupported error')
+    const data=await response.json()
+    scores=data.prior_risk
+    $('risk').textContent=scores?Object.entries(scores).map(([k,v])=>k+' '+(v*100).toFixed(1)+'%').join(' · ')+' · synthetic training, shared server telemetry':'First server read recorded. Run again to see risk estimates.'
+    source=new URL(data.result.source).hostname
+    version=data.result.version
+    status=data.execution?.outcome==='recovered'?'Recovered':'Verified'
+    attempts=data.execution?.attempts||1
+    if(status==='Recovered'){
+     faults.push(data.execution.fault==='invalid'?'invalid schema':'timeout or connection interrupted')
+     log('Repair · '+data.execution.action)
+    }
+    log(source+' · verified name and version format')
+   }catch(err){
+    const issue=err.name==='TimeoutError'?'timeout':err instanceof TypeError?'network unavailable':err.message
+    log(issue);faults.push(issue)
+    $('risk').textContent='No server estimate available for this read.'
+   }
+  }else for(let i=0;i<2;i++){
    attempts++
    const injected=i===0||mode==='offline'?mode:'normal'
    log(source+' · '+(injected==='normal'?'live read':'injected '+injected))
@@ -146,14 +163,15 @@ $('lookup').onsubmit=async e=>{
   $('phase').textContent=status
   $('answer').textContent=version?name+'@'+version+' · '+source:'Stopped for review'
   context={status,signal:faults.join(', ')||'healthy',guide}
+  recordEvent(mode==='python'?'Python':mode==='normal'?'Browser':'Fault test',name+' / '+mode,status,ms)
   history.unshift({at:new Date().toISOString(),name,mode,status,attempts,ms,source,version,faults,scores,guide})
   history.splice(100)
   $('timeline').replaceChildren(...history.slice(0,8).map(r=>{
    const p=document.createElement('p')
-   p.textContent=[r.name,r.mode==='normal'?'live':'test / '+r.mode,r.status,r.version,r.ms+' ms'].filter(Boolean).join(' · ')
+   p.textContent=[r.name,['python','normal'].includes(r.mode)?r.mode:'test / '+r.mode,r.status,r.version,r.ms+' ms'].filter(Boolean).join(' · ')
    return p
   }))
- }finally{$('start').disabled=false;$('explain').disabled=!context}
+ }finally{$('mode').disabled=$('pkg').disabled=$('start').disabled=false;$('explain').disabled=!context}
 }
 $('download').onclick=e=>{
  e.preventDefault()

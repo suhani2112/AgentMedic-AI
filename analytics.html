@@ -1,0 +1,95 @@
+<div id="stats" hidden>
+<small>OBSERVABILITY</small><h1>Run analytics</h1>
+<p>Compare live checks and controlled tests. Response time includes network and processing time.</p>
+<nav class="tools"><label>Source<select id="scope"><option value="">All sources</option><option>Python</option><option>Browser</option><option>Fault test</option><option>Inventory</option><option>Replay</option></select></label>
+<label><input type="checkbox" id="keep"> Save on this device</label>
+<button id="erase">Clear history</button></nav>
+<p id="storageHint">Last 200 events in memory. Saving retains names and results on this browser.</p>
+</div>
+<div id="metrics" aria-live="polite">
+<div><small>Total runs</small><strong id="total">0</strong></div>
+<div><small>Verified</small><strong id="good">0</strong></div>
+<div><small>Recovered</small><strong id="fixed">0</strong></div>
+<div><small>Needs review</small><strong id="review">0</strong></div>
+</div>
+<div id="plots" hidden>
+<main>
+<section><h2>Outcomes</h2><div id="ring"><strong id="ratio">—</strong></div><p>Recovery rate among failed first attempts, including cases requiring review.</p><div id="legend"></div></section>
+<section><nav><h2>Response time</h2><b id="average"></b></nav><div id="bars"></div><p>Latest 20 timed runs, oldest first. Hover or focus a bar for details.</p></section>
+</main>
+<section id="details"><nav><h2>Run history</h2><a href="#" id="saveAnalytics">Export JSON ↓</a></nav><div id="records"></div></section>
+</div>
+<script>
+const recordEvent=(()=>{
+ const get=k=>document.getElementById(k), key='agentmedic.history.v1'
+ const types=['Verified','Recovered','Review'],palette=['#6da9ff','#5ce1ba','#ffba73']
+ let entries=[]
+ try{
+  const stored=localStorage.getItem(key)
+  if(stored){
+   entries=JSON.parse(stored).filter(e=>e&&typeof e.source==='string'&&typeof e.name==='string'&&types.includes(e.status)&&(e.ms===null||Number.isFinite(e.ms))).slice(0,200)
+   get('keep').checked=true
+  }
+ }catch{entries=[]}
+ function persist(){
+  try{
+   if(get('keep').checked)localStorage.setItem(key,JSON.stringify(entries))
+   else localStorage.removeItem(key)
+  }catch{get('storageHint').textContent='Browser storage unavailable. Check your browser settings to manage saved runs.'}
+ }
+ function selected(){return entries.filter(e=>!get('scope').value||e.source===get('scope').value)}
+ function draw(){
+  const data=get('stats').hidden?entries:selected()
+  const counts=types.map(s=>data.filter(e=>e.status===s).length)
+  ;['total','good','fixed','review'].forEach((id,i)=>get(id).textContent=[data.length,...counts][i])
+  const n=data.length||1, a=counts[0]/n*100,b=a+counts[1]/n*100
+  get('ring').style.background=data.length?'conic-gradient('+palette[0]+' '+a+'%, '+palette[1]+' '+a+'% '+b+'%, '+palette[2]+' '+b+'%)':'#263750'
+  get('ratio').textContent=counts[1]+counts[2]?Math.round(100*counts[1]/(counts[1]+counts[2]))+'%':'—'
+  get('legend').replaceChildren(...types.map((v,i)=>{
+   const label=document.createElement('span');label.style.color=palette[i];label.textContent=v+' '+counts[i];return label
+  }))
+  const timed=data.filter(e=>e.ms!==null).slice(0,20).reverse()
+  const high=Math.max(1,...timed.map(e=>e.ms))
+  get('average').textContent=timed.length?Math.round(timed.reduce((a,e)=>a+e.ms,0)/timed.length)+' ms avg':''
+  get('bars').replaceChildren(...timed.map(e=>{
+   const bar=document.createElement('div')
+   bar.style.height=Math.max(3,e.ms/high*95)+'%'
+   bar.style.background=palette[types.indexOf(e.status)]
+   bar.title=e.name+' · '+e.ms+' ms';bar.tabIndex=0;bar.setAttribute('aria-label',bar.title)
+   bar.onfocus=bar.onmouseenter=()=>get('average').textContent=e.ms+' ms'
+   bar.onblur=bar.onmouseleave=()=>get('average').textContent=Math.round(timed.reduce((a,e)=>a+e.ms,0)/timed.length)+' ms avg'
+   return bar
+  }))
+  if(!timed.length)get('bars').textContent='Run a check to plot response times.'
+  get('records').replaceChildren(...data.map(e=>{
+   const row=document.createElement('div')
+   for(const value of [new Date(e.at).toLocaleString(),e.source,e.name,e.status,e.ms===null?'—':e.ms+' ms']){
+    const cell=document.createElement('span');cell.textContent=value;row.append(cell)
+   }
+   row.children[3].style.color=palette[types.indexOf(e.status)];return row
+  }))
+  if(!data.length)get('records').textContent='No matching runs yet.'
+ }
+ get('scope').onchange=draw
+ get('keep').onchange=persist
+ get('erase').onclick=()=>{if(confirm('Clear all analytics on this device?')){entries=[];persist();draw()}}
+ get('saveAnalytics').onclick=e=>{
+  e.preventDefault()
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(selected(),null,2)],{type:'application/json'}))
+  a.download='agentmedic-analytics.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ }
+ get('tabs').addEventListener('click',()=>{
+  get('plots').hidden=get('stats').hidden
+  draw()
+ })
+ draw()
+ return(source,name,result,ms)=>{
+  const status=({verified:'Verified',healthy:'Verified',recovered:'Recovered'})[result.toLowerCase()]||'Review'
+  entries.unshift({source,name,status,ms,at:new Date().toISOString()})
+  entries.splice(200)
+  if(get('keep').checked)persist()
+  draw()
+ }
+})()
+</script>

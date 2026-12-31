@@ -20,7 +20,7 @@ class Monitor:
             return db.execute("""SELECT ms,attempts,fault,action,outcome FROM calls
                 WHERE tool=? ORDER BY id DESC LIMIT 20""", (tool,)).fetchall()
 
-    def read(self, tool, call, verify, *, fallback=None, on_forecast=None):
+    def read(self, tool, call, verify, *, fallback=None, on_forecast=None, on_result=None):
         """Caller supplies timeouts and a validator. Only use for idempotent reads."""
         rows = self.recent(tool)
         risk = forecast([mean(r[0] for r in rows), rows[0][1]-1,
@@ -63,3 +63,5 @@ class Monitor:
                 db.execute("""INSERT INTO calls(tool,ms,attempts,fault,action,outcome)
                     VALUES(?,?,?,?,?,?)""", (tool, ms, attempts, fault, action, outcome))
                 db.execute("DELETE FROM calls WHERE id <= (SELECT max(id)-5000 FROM calls)")
+            if on_result:
+                on_result(dict(attempts=attempts, outcome=outcome, fault=fault, action=action))

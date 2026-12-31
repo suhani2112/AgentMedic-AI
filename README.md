@@ -8,13 +8,39 @@ app_port: 7860
 ---
 # AgentMedic-AI
 
-[Launch live agent](https://suhani2112-agentmedic-ai.static.hf.space/) · [CI and deployment](https://github.com/suhani2112/AgentMedic-AI/actions)
+[Open the unified dashboard](https://agentmedic-ai.onrender.com/) · [API reference](https://agentmedic-ai.onrender.com/docs) · [CI and deployment](https://github.com/suhani2112/AgentMedic-AI/actions)
+
+## Two-minute demo
+
+1. In **Live agent**, run the Python check on express. The API reads public metadata and validates the response.
+2. Choose **Test · wrong package returned**. A deliberately invalid response triggers a browser read from the backup. Look for Recovered.
+3. Open **Recovery lab** and simulate a transient timeout. On Render, LangGraph executes the recovery. The static edition replays a recorded trace.
+4. Use **Analytics** to separate sources, compare response times and export results. Saving on this device is optional. It keeps the latest 200 events in local browser storage for this site. Clear history removes analytics, not the separate in-memory traces. Refresh to reset those traces.
+
+The free Render server may need time to wake up. [Browser edition](https://suhani2112-agentmedic-ai.static.hf.space/) remains available separately.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    UI[Unified dashboard] --> API[FastAPI]
+    API --> M[Python monitor]
+    M --> N[npm or jsDelivr]
+    API --> G[LangGraph recovery lab]
+    G --> V[Verified inventory response or review]
+    UI --> B[Browser checks and fault injection]
+    B --> N
+    UI --> R[Runbook retrieval and optional local AI]
+    UI --> A[Analytics and JSON export]
+```
+
+Risk scores use synthetic training data. Analytics includes tests, so filter by source before interpreting results. Recovery rate divides recovered calls by recovered plus review cases. A replay has no measured network latency.
 
 ## Try a real tool call
 
 Use Live agent with a public, unscoped npm name such as express. Inspect the verified version, then select the wrong-package test. The first response is deliberately invalid. The browser discards it and makes a real read from jsDelivr. Try permission denied to see a hard stop. The inspector checks identity and version format only. A mirror can lag npm. No dependencies are installed. A blocked network, missing package or unavailable backup can prevent a result.
 
-The public site is browser-based. Normal runs feed subsequent risk estimates. Fault injection stays out of that baseline. Export up to 100 session traces before refreshing. Only use public names. The providers see requests and your network address.
+Select Live registry for browser reads. The default Python mode calls FastAPI on Render. Normal runs feed subsequent risk estimates. Fault injection stays out of that baseline. Export up to 100 session traces before refreshing. Only use public names. The providers see requests and your network address.
 
 Eight curated guides are stored as TF-IDF vectors in an in-memory SQLite table and exported for exact cosine retrieval. The optional SmolLM2-135M-Instruct ONNX Q4 worker uses Transformers.js and downloads about 205 MB from Hugging Face and jsDelivr on first use. Only an exact sentence from retrieved guidance is displayed. Slow, offline or low-memory devices can use the runbook without inference. Generated output never controls repairs.
 
@@ -32,7 +58,7 @@ python -m unittest -v
 python -m uvicorn app:app --port 7860
 ```
 
-For an actual read run `python package_agent.py express` or GET /packages/express on the local API. For the public browser UI run `python export_demo.py` followed by `python -m http.server 8080 --directory site --bind 127.0.0.1`. The Python API is separate from the public static build. Keep this unauthenticated API on localhost.
+For an actual read run `python package_agent.py express` or GET /packages/express on the local API. For the public browser UI run `python export_demo.py` followed by `python -m http.server 8080 --directory site --bind 127.0.0.1`. Use PUBLIC_DEMO=1 for a shared preview. Keep unrestricted development instances on localhost.
 
 Alternatively run `docker compose up --build`. Open [the dashboard](http://localhost:7860) or [interactive API](http://localhost:7860/docs).
 
@@ -95,7 +121,7 @@ Run `python benchmark.py` for [retrieval and recovery checks](benchmark.txt). Th
 
 To test the exported UI, install Playwright and Chrome, export the site and run `python browser_check.py`. Set CHROME_BIN for a nonstandard browser path. CI checks desktop Chrome at mobile width with controlled responses, then checks the public site with live npm and jsDelivr reads. The optional model is outside CI. No production uptime, model accuracy or cross-browser guarantee is implied.
 
-## Optional Python web service
+## Python web service
 
 [Deploy this repo to Render](https://render.com/deploy?repo=https://github.com/suhani2112/AgentMedic-AI)
 
