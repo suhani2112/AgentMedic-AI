@@ -17,6 +17,7 @@
 <progress id="progress" value="0" max="60" aria-label="Eligible live reads"></progress>
 <p id="balance"></p>
 <p id="split"></p>
+<label><input style="width:auto" id="autoFit" type="checkbox"> Automatically evaluate when ready, then every 20 new eligible reads in this tab</label>
 <button id="fit" disabled>Train &amp; evaluate</button>
 </section>
 </main>
@@ -25,6 +26,16 @@
 <p id="quality">Evaluation uses the newest 25% of eligible examples. Each prediction uses only earlier reads.</p>
 <div id="comparison"></div>
 <p id="finding"></p>
+</section>
+<section id="publicReport">
+<small>SEPARATE EXPERIMENT · PUBLIC NPM</small>
+<h2>Next-read latency</h2>
+<p id="batchInfo"></p>
+<div id="latencyPlot" role="img" aria-label="Measured and predicted latency on held-out reads"></div>
+<nav><b>Measured</b><span style="color:#8bbcff">Ridge forecast</span></nav>
+<p id="batchScore"></p>
+<p id="batchVerdict"></p>
+<a href="https://github.com/suhani2112/AgentMedic-AI/blob/main/public_reads.json">Inspect public observations ↗</a>
 </section>
 <p>These are exploratory estimates. Personal scores never trigger repairs or replace default models. Repeated evaluation on the same data can overstate performance.</p>
 </div>
@@ -40,7 +51,26 @@
  const data={local:[],cloud:[],file:[]}
  const src=()=>$('channel').value
  const scope=()=>$('collection').value
- let candidate=null
+ let candidate=null,newCount=0,lastSeen=null
+ const report=<!--LATENCY-->
+ $('batchInfo').textContent=report.date+' · '+report.reads+' public reads · '+report.incidents+' first-read incidents. Separate from your personal data. The first five reads provide context, followed by '+report.fit+' training and '+report.test+' evaluation examples.'
+ const peak=Math.max(1,...report.actual,...report.forecast)
+ const plot=$('latencyPlot')
+ plot.style.cssText='display:flex;gap:4px;height:135px;align-items:end;border-bottom:1px solid #43526a'
+ report.actual.forEach((v,i)=>{
+  const pair=document.createElement('div')
+  pair.style.cssText='display:flex;align-items:end;gap:1px;flex:1;height:100%'
+  pair.title='Read '+(i+1)+' · measured '+v+' ms, predicted '+report.forecast[i]+' ms'
+  for(const [value,color] of [[v,'#5ce1ba'],[report.forecast[i],'#8bbcff']]){
+   const bar=document.createElement('span')
+   bar.style.cssText='flex:1;background:'+color+';height:'+Math.max(1,value/peak*100)+'%'
+   pair.append(bar)
+  }
+  plot.append(pair)
+ })
+ $('batchScore').textContent='Mean absolute error · Ridge '+report.mae+' ms · Training median '+report.median_mae+' ms. Lower is better.'
+ $('batchVerdict').textContent=(report.mae<report.median_mae?'Ridge had lower error on this batch.':'Ridge did not beat the median on this batch.')+' Experimental timing only. This cannot establish failure risk on other networks.'
+
  const mean=xs=>xs.reduce((a,b)=>a+b,0)/xs.length
  const failed=r=>Number(r.outcome!=='Verified')
  function clean(list){
@@ -101,10 +131,16 @@
   $('balance').textContent='Training: '+a[0]+' verified / '+a[1]+' incidents · Evaluation: '+b[0]+' verified / '+b[1]+' incidents'
   $('ready').textContent=enough?'Ready':'Collecting data'
   $('fit').disabled=!enough
+  const newest=rows.at(-1)?.time
+  if(newest!==lastSeen){
+   lastSeen=newest
+   newCount++
+  }
+  if(enough&&$('autoFit').checked&&(newCount>=20||!$('comparison').children.length))$('fit').click()
   $('split').textContent='Minimum 60 reads per source. The first 5 provide context. Each outcome class needs 5 training examples and 3 evaluation examples. Test scenarios never count.'
  }
  function clearModel(){
-  candidate=null
+  candidate=null;newCount=0;lastSeen=null
   $('personal').textContent=''
   $('comparison').replaceChildren()
   $('finding').textContent=''
@@ -113,6 +149,7 @@
  $('fit').onclick=()=>{
   if($('fit').disabled)return
   const {train,test,rows}=dataset()
+  newCount=0
   const predict=fit(train),base=mean(train.map(r=>r.y))
   const loss=f=>mean(test.map(r=>(f(r.x)-r.y)**2))
   const score=loss(predict),reference=loss(()=>base)
@@ -126,6 +163,7 @@
   candidate=score<reference?{predict,source:src(),scope:scope(),window:rows.slice(-5)}:null
   $('finding').textContent=candidate?'Lower error on this split. A separate personal estimate will appear on matching live checks until refresh or reset.':'The personal model did not beat the baseline. No personal score enabled.'
  }
+ $('autoFit').onchange=render
  for(const id of ['collection','channel'])$(id).onchange=()=>{clearModel();render()}
  $('upload').onchange=async()=>{
   clearModel();data.file=[];render()
@@ -138,12 +176,12 @@
   }catch{$('hint').textContent='No usable records. Choose a training JSON export under 2 MB.'}
  }
  $('resetModel').onclick=()=>{
-  data.file=[];data.local=[];$('upload').value='';$('collect').checked=false
+  data.file=[];data.local=[];$('autoFit').checked=false;$('upload').value='';$('collect').checked=false
   clearModel();render()
  }
  window.addEventListener('cloud-training',e=>{
   data.cloud=clean(e.detail)
-  if(!data.cloud.length&&scope()==='cloud')clearModel()
+  if(scope()==='cloud'&&data.cloud.filter(r=>r.source===src()).length<60)clearModel()
   render()
  })
  window.addEventListener('agent-run',e=>{

@@ -144,3 +144,11 @@ Open Training and choose one source. For a local session turn on collection and 
 The target is a first-read incident (Recovered or Review), including policy stops and unavailable packages. This is broader than an infrastructure outage. The in-tab logistic regression uses log mean latency, last retry indicator and incident frequency over five preceding same-source reads. Standardization fits only older training examples. The newest 25% of examples are held out chronologically and compared with a constant training event rate using Brier loss.
 
 Minimums of 60 reads, five examples of each class in training and three of each in evaluation are exploratory safeguards, not a reliability guarantee. The UI displays a separate personal estimate on matching live reads only after lower holdout loss. The model stays in memory, resets on page reload and cannot change repair policy. Default synthetic models remain unchanged. Offline tests use constructed sequences, not empirical evidence of accuracy.
+
+### Evaluation on public package reads
+
+The Training tab also reports an independent timing experiment. The 80 sequential public npm reads in public_reads.json all passed on the first attempt. No incident classifier was fitted to these observations. Training flags and private user logs are never used for the public report.
+
+Run `python latency.py` to reproduce the timing report. Five preceding observations supply log-latency features for each target. A standardized ridge regression fits log duration on 56 examples and forecasts the final 19 in order. Mean absolute error was 36.74 ms against 40.92 ms for the training median. This small batch is sensitive to network, proxy and cache effects. It is not a production reliability estimate. To recreate collection independently, run collect_public.py in a separate working directory with no existing public_reads.json. It requests public metadata and never installs packages.
+
+For personal incident estimates, Training offers opt-in automatic evaluation. It runs when the selected dataset qualifies and subsequently after 20 new eligible read updates in the open tab. Refreshing ends automatic evaluation. The app does not send extra network requests to create incidents or silently train in the background.
