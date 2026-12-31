@@ -14,6 +14,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python -m unittest -v
+      - run: python field_eval.py --check
       - run: python load_check.py
       - run: pip wheel --no-deps . -w /tmp/sdk-wheel
       - run: docker build -t agentmedic .

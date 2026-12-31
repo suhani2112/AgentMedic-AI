@@ -188,7 +188,26 @@ The target is a first-read incident (Recovered or Review), including policy stop
 
 Minimums of 60 reads, five examples of each class in training and three of each in evaluation are exploratory safeguards, not a reliability guarantee. The UI displays a separate personal estimate on matching live reads only after lower holdout loss. The model stays in memory, resets on page reload and cannot change repair policy. After a qualifying fit, the Training tab also compares each subsequent matching pre-call forecast with the actual outcome and the fitted constant baseline. These prospective Brier scores reset when the model changes or the page reloads. Synthetic models remain separate. Offline tests use constructed sequences, not empirical evidence of accuracy.
 
-### Evaluation on public package reads
+### Prospective evaluation · v1.0
+
+On 31 December 2026 the existing models were evaluated on 80 further live npm metadata requests. The same packages were queried in a new order (seed 2027), with a fresh monitor and no injected failures. The model weights and reference median came from the original experiment. No new outcomes were used for fitting. This tests later reads on the same package set, not generalization to new services.
+
+| Next-call duration forecast | Mean absolute error on 75 later calls |
+| --- | ---: |
+| Training median | 46.89 ms |
+| Rolling median of five | 48.97 ms |
+| Ridge regression | 51.52 ms |
+| Previous duration | 53.79 ms |
+
+The first five calls initialized the latency window. The training median outperformed Ridge by 4.63 ms on this batch, reversing the earlier holdout result. Prefer the simpler reference for this workload. Durations include client and monitoring overhead. Network conditions and caching can materially affect results.
+
+The incident models used the first read for context and scored the next 79 before execution. All succeeded on the first attempt. Brier losses were 0.009193 for logistic regression, 0.007680 for the neural network and 0 for the all-healthy historical rate. This measures false alarms on successful reads only. Without positive examples, recall and ROC AUC are undefined. No production failure-detection claim follows from these results.
+
+[Recorded predictions and outcomes](field_reads.jsonl) · [Machine-readable report](field_report.json) · [Evaluation code](field_eval.py)
+
+Run `python field_eval.py --check` for offline verification. It recomputes timing forecasts using only earlier observations and scores recorded pre-call probabilities. To collect another batch in a separate working directory, copy public_reads.json there and run the original script by absolute path with `--collect`. Existing field data is never overwritten by collection. Run without arguments there to produce a new summary.
+
+### Earlier evaluation on public package reads
 
 The Training tab also reports an independent timing experiment. The 80 sequential public npm reads in public_reads.json all passed on the first attempt. No incident classifier was fitted to these observations. Training flags and private user logs are never used for the public report.
 

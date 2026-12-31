@@ -69,6 +69,7 @@ def dashboard(server=False, public=True):
             .replace('<!--TRAINING-->', Path('training.html').read_text())
             .replace('<!--CHECK-->', Path('inspect.html').read_text())
             .replace('<!--ANALYTICS-->', Path('analytics.html').read_text())
+            .replace('<!--FIELD-->', Path('field_report.json').read_text())
             .replace('<!--LATENCY-->', Path('latency_report.json').read_text())
             .replace('<!--THEME-->', Path('theme.css').read_text())
             .replace('<!--ENGINE-->', 'FastAPI + LangGraph' if server else 'Browser edition'))

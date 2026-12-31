@@ -27,7 +27,15 @@
 <div id="comparison"></div>
 <p id="prospective"></p><p id="classification"></p><p id="finding"></p>
 </section>
-<section id="publicReport">
+<section id="fieldReport">
+<small>PROSPECTIVE EVALUATION · PUBLIC NPM</small>
+<h2>How did the models perform on later reads?</h2>
+<p id="fieldInfo"></p>
+<div id="fieldMetrics"></div>
+<p id="fieldRisk"></p>
+<a href="https://github.com/suhani2112/AgentMedic-AI/blob/main/field_reads.jsonl">Inspect predictions and outcomes ↗</a>
+</section>
+<section id="publicReport" style="margin-top:16px">
 <small>SEPARATE EXPERIMENT · PUBLIC NPM</small>
 <h2>Next-read latency</h2>
 <p id="batchInfo"></p>
@@ -53,6 +61,16 @@
  const scope=()=>$('collection').value
  let pending=null,forward=[]
  let candidate=null,newCount=0,lastSeen=null
+ const field=<!--FIELD-->
+ $('fieldInfo').textContent=field.reads+' new reads · '+field.latency_samples+' timing forecasts after five warm-up reads. Mean absolute error in milliseconds, lower is better.'
+ for(const [key,name] of Object.entries({ridge:'Frozen Ridge',training_median:'Training median',rolling_median:'Last five median',last_read:'Previous read'})){
+  const row=document.createElement('div'),line=document.createElement('div')
+  row.textContent=name+' · '+field.mae_ms[key].toFixed(2)+' ms'
+  const width=100*field.mae_ms[key]/Math.max(1,...Object.values(field.mae_ms))
+  line.style.cssText='margin:5px 0 14px;border-radius:5px;height:8px;background:var(--'+(key==='ridge'?'mint':'blue')+');width:'+width+'%'
+  row.append(line);$('fieldMetrics').append(row)
+ }
+ $('fieldRisk').textContent=field.risk_samples+' pre-call scores · '+field.risk_incidents+' incidents. Brier loss: logistic '+field.risk.linear.brier+', neural '+field.risk.neural.brier+', prior incident rate '+field.risk.historical_rate.brier+'. '+(field.risk.linear.auc===null?'Only one outcome class. Failure detection and ROC AUC cannot be evaluated.':'Exploratory only. See report for AUC.')
  const report=<!--LATENCY-->
  $('batchInfo').textContent=report.date+' · '+report.reads+' public reads · '+report.incidents+' first-read incidents. Separate from your personal data. The first five reads provide context, followed by '+report.fit+' training and '+report.test+' evaluation examples.'
  const peak=Math.max(1,...report.actual,...report.forecast)
