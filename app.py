@@ -23,14 +23,26 @@ requests_window = deque()
 
 @app.middleware("http")
 async def capacity(request, call_next):
+    if request.method == "POST" and request.url.path.rstrip("/") in ("/agents","/runs","/predict"):
+        length = request.headers.get("content-length")
+        if length is None or not length.isdecimal():
+            return JSONResponse({"detail": "Content length required"}, status_code=411)
+        if len(length)>5 or int(length)>8192:
+            return JSONResponse({"detail": "Maximum body size is 8 KiB"}, status_code=413)
     if PUBLIC and request.url.path.startswith(("/packages/", "/runs", "/predict", "/agents")):
         now = time.monotonic()
         while requests_window and now - requests_window[0] >= 60:
             requests_window.popleft()
         if len(requests_window) >= 60:
-            return JSONResponse({"detail": "Demo busy. Retry in one minute."}, status_code=429)
+            return JSONResponse({"detail": "Demo busy. Retry in one minute."}, status_code=429, headers={"Retry-After": "60"})
         requests_window.append(now)
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.url.path.startswith(("/packages/", "/runs", "/predict", "/agents")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 class Window(BaseModel):

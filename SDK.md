@@ -44,3 +44,18 @@ async def ask(question):
 The default is observation only. This includes functions that send messages or change data. For explicitly idempotent reads, `read_only=True` permits one extra attempt on built-in TimeoutError or ConnectionError. A synchronous validator returning false triggers a configured alternate reader or raises InvalidResult. Auth errors propagate. The fallback takes the original arguments and must match the primary's sync or async type. Stream generators must be consumed inside a wrapped function. Configure network timeouts inside each agent.
 
 SQLite defaults to ~/.agentmedic/events.db. Set AGENTMEDIC_DB to change the location. Retention is 5,000 events. The prior incident rate is the empirical fraction of recovered or reviewed calls in the previous 20 observations for this label. It is not an ML forecast. The SDK ranks allowed recovery actions by smoothed success for the same fault. Data includes label, timestamp, elapsed time, attempts, outcome, repair and exception class. Inputs, outputs, credentials and exception messages are not logged automatically. Avoid personal data in labels.
+
+## Optional OpenTelemetry tracing
+
+Pass a configured OpenTelemetry tracer to the decorator to emit one span per completed call, including retries. Configure the provider and exporter in the host application.
+
+```python
+from opentelemetry import trace
+from agentmedic import monitor
+
+@monitor(tracer=trace.get_tracer("orders"), name="lookup")
+def lookup(client, order_id):
+    return client.read(order_id)
+```
+
+The span includes the agent label, latency, attempts, outcome and recovery metadata. Avoid sensitive labels. No exporter is created by the SDK. Tracer failures leave the application result unchanged.

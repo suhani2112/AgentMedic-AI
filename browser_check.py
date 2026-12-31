@@ -40,6 +40,9 @@ with sync_playwright() as p:
     assert check("normal") == "Verified"
     assert ("of 2 " if os.getenv("LIVE_CHECK") else "0 of 1 ") in page.inner_text("#observed")
     assert "linear" in page.text_content("#risk")
+    page.select_option("#guideLang","hi")
+    assert "पैकेज" in page.inner_text("#guide")
+    page.select_option("#guideLang","en")
     page.click("#labTab")
     page.click("#launch")
     assert "18 units" in page.inner_text("#result")
@@ -50,6 +53,11 @@ with sync_playwright() as p:
     assert "Human review" in page.inner_text("#decision")
     page.click("#statsTab")
     assert int(page.inner_text("#total")) >= 6
+    assert "P95" in page.inner_text("#p95")
+    page.evaluate("for(let i=0;i<3;i++)recordEvent('Browser','probe','Review',8)")
+    assert page.is_visible("#incident")
+    page.evaluate("recordEvent('Browser','probe','Verified',8)")
+    assert not page.is_visible("#incident")
     page.select_option("#scope", "Fault test")
     assert int(page.inner_text("#fixed")) >= 2
     assert page.locator("#bars div").count() >= 4
@@ -77,6 +85,8 @@ with sync_playwright() as p:
         buffer=json.dumps({"schema":"agentmedic.v1","runs":sdk_rows[::-1]}).encode()))
     page.wait_for_function("document.querySelector('#channel').value==='SDK'")
     page.click("#fit")
+    assert "Neural comparison" in page.inner_text("#comparison")
+    assert "ROC AUC 1.000" in page.inner_text("#classification")
     assert "uploaded agent" in page.inner_text("#finding")
     page.select_option("#channel","Browser")
     fixture(lambda i: False)
@@ -125,6 +135,17 @@ with sync_playwright() as p:
     page.click('#taskRun')
     assert 'verified against upstream' in page.inner_text('#taskTrace')
     assert 'Revenue' in page.inner_text('#taskSummary')
+    page.check('#autoPlan')
+    page.click('#taskRun')
+    assert 'Planner' in page.inner_text('#taskTrace')
+    page.click('#documentCard')
+    page.set_input_files('#taskFile',[
+        dict(name='policy.txt',mimeType='text/plain',buffer=b'Returns accepted within 14 days.'),
+        dict(name='dispatch.txt',mimeType='text/plain',buffer=b'Dispatch takes three days.')])
+    page.wait_for_function("document.querySelector('#taskText').value.includes('Dispatch')")
+    page.fill('#taskQuery','Dispatch takes')
+    page.click('#taskRun')
+    assert 'dispatch.txt' in page.inner_text('#evidence')
     page.click('#themeToggle')
     assert page.locator('html').get_attribute('data-theme')=='light'
     page.click('#sdkBox summary')

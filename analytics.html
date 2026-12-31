@@ -6,6 +6,7 @@
 <button id="erase">Clear history</button></nav>
 <p id="storageHint">Last 200 events in memory. Saving retains names and results on this browser.</p>
 </div>
+<div id="incident" role="alert" hidden></div>
 <div id="metrics" aria-live="polite">
 <div><small>Total runs</small><strong id="total">0</strong></div>
 <div><small>Verified</small><strong id="good">0</strong></div>
@@ -13,6 +14,9 @@
 <div><small>Needs review</small><strong id="review">0</strong></div>
 </div>
 <div id="plots" hidden>
+<section id="pulse"><small>RECENT RESPONSE TIMES</small>
+<nav><h2 id="p95"></h2><span id="sample"></span></nav>
+<p>Latest 20 timed runs for the selected source. Alerts track consecutive Python or browser reviews separately in this tab.</p></section>
 <main>
 <section><h2>Outcomes</h2><div id="ring"><strong id="ratio">—</strong></div><p>Recovery rate among failed first attempts, including cases requiring review.</p><div id="legend"></div></section>
 <section><nav><h2>Response time</h2><b id="average"></b></nav><div id="bars"></div><p>Latest 20 timed runs, oldest first. Hover or focus a bar for details.</p></section>
@@ -49,6 +53,10 @@ const recordEvent=(()=>{
    const label=document.createElement('span');label.style.color=palette[i];label.textContent=v+' '+counts[i];return label
   }))
   const timed=data.filter(e=>e.ms!==null).slice(0,20).reverse()
+  const sorted=timed.map(e=>e.ms).sort((x,y)=>x-y)
+  const percentile=p=>sorted[Math.ceil(sorted.length*p)-1]
+  get('p95').textContent=timed.length?'Median '+percentile(.5)+' ms · P95 '+percentile(.95)+' ms':'Waiting for observations'
+  get('sample').textContent=timed.length+' timed runs'
   const high=Math.max(1,...timed.map(e=>e.ms))
   get('average').textContent=timed.length?Math.round(timed.reduce((a,e)=>a+e.ms,0)/timed.length)+' ms avg':''
   get('bars').replaceChildren(...timed.map(e=>{
@@ -70,9 +78,15 @@ const recordEvent=(()=>{
   }))
   if(!data.length)get('records').textContent='No matching runs yet.'
  }
+ const streaks=new Map()
+ function alertStatus(){
+  const active=[...streaks].filter(([,n])=>n>=3)
+  get('incident').hidden=!active.length
+  get('incident').textContent=active.map(([source,n])=>source+' · '+n+' consecutive reviews. Check the trace before retrying.').join(' ')
+ }
  get('scope').onchange=draw
  get('keep').onchange=persist
- get('erase').onclick=()=>{if(confirm('Clear all analytics on this device?')){entries=[];persist();draw()}}
+ get('erase').onclick=()=>{if(confirm('Clear all analytics on this device?')){entries=[];streaks.clear();alertStatus();persist();draw()}}
  get('saveAnalytics').onclick=e=>{
   e.preventDefault()
   const a=document.createElement('a')
@@ -88,6 +102,10 @@ const recordEvent=(()=>{
  return(source,name,result,ms,attempts=null,fault=null)=>{
   const status=({verified:'Verified',healthy:'Verified',recovered:'Recovered'})[result.toLowerCase()]||'Review'
   if(source!=='Studio')window.dispatchEvent(new CustomEvent("agent-run",{detail:{source,name,status,ms,attempts,fault}}))
+  if(['Python','Browser'].includes(source)){
+   streaks.set(source,status==='Review'?(streaks.get(source)||0)+1:0)
+   alertStatus()
+  }
   entries.unshift({source,name,status,ms,at:new Date().toISOString()})
   entries.splice(200)
   if(get('keep').checked)persist()

@@ -7,7 +7,7 @@
 <form id="taskForm">
 <h2 id="taskTitle"></h2>
 <p id="taskInfo"></p>
-<label id="fileBox">Local file · max 5 MB<input id="taskFile" type="file"></label>
+<label id="fileBox">Local files · 5 MB each, up to 8 documents<input id="taskFile" type="file"></label>
 <label id="textBox">Or paste text<textarea rows="6" id="taskText" maxlength="1000000"></textarea></label>
 <label id="queryBox"><span id="queryLabel"></span><input id="taskQuery" maxlength="120"></label>
 <div id="sourceOptions" hidden>
@@ -17,10 +17,11 @@
 <label><input type="checkbox" id="forceOCR"> Read every PDF page as an image</label></details>
 <label>Passage retrieval<select id="retrieval"><option value="keywords">Keywords · offline</option><option value="semantic">Semantic · MiniLM</option></select></label>
 <p>Semantic mode downloads about 45 MB once. English text works best. Up to 120 passages.</p>
-<label><input type="checkbox" id="remember"> Store latest semantic document and vectors on this device</label>
+<label><input type="checkbox" id="remember"> Store latest document collection and vectors on this device</label>
 <button type="button" class="secondary" id="recall">Load saved document</button>
 <button type="button" class="secondary" id="wipe">Delete saved document</button>
 </div>
+<label id="planLabel"><input type="checkbox" id="autoPlan"> Auto-plan a local evidence check</label>
 <label id="chainLabel"><input type="checkbox" id="chain"> Send results to Document Q&amp;A</label>
 <label id="followLabel" hidden>Follow-up question (local)<input id="follow" maxlength="160"><select id="chainMode" aria-label="Handoff retrieval"><option value="keywords">Keyword handoff</option><option value="semantic">Semantic handoff · ~45 MB</option></select></label>
 <button id="taskRun">Run agent →</button>
@@ -125,7 +126,7 @@ function analyze(raw){
   trace:[sep===','?'Comma delimiter verified':'Detected alternate delimiter · '+(sep===';'?'semicolon':'tab'),'Validated row widths and column names','Computed summaries without changing the input'],evidence}
 }
 function retrieve(text,q){
- const words=s=>(s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>w.length>1&&!('the is how what when which are for does this and of in to'.split(' ').includes(w)))
+ const words=s=>(s.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[]).filter(w=>w.length>1&&!('the is how what when which are for does this and of in to'.split(' ').includes(w)))
  const query=[...new Set(words(q))]
  if(!query.length)throw Error('Ask a more specific question.')
  const parts=text.split(/\n+|(?<=[.!?])\s+/).flatMap(v=>v.trim().match(/[\s\S]{1,550}/g)||[]).filter(Boolean)
@@ -179,9 +180,12 @@ function select(id){
  $('queryLabel').textContent=label
  $('taskQuery').value=t.q
  $('textBox').hidden=$('fileBox').hidden=!['document','analysis'].includes(id)
+ $('taskFile').multiple=id==='document'
  $('taskFile').accept=id==='analysis'?'.csv':'.txt,.md,.pdf,.docx,.csv'
  $('sourceOptions').hidden=id!=='document'
- $('chainLabel').hidden=id==='document'
+ $('planLabel').hidden=$('chainLabel').hidden=id==='document'
+ $('autoPlan').checked=false
+ $('chain').disabled=false
  $('chain').checked=false
  $('followLabel').hidden=true
  $('follow').value={analysis:'What is the mean Revenue?',api:'requests',research:'agent reliability'}[id]||''
@@ -197,27 +201,42 @@ for(const id of Object.keys(tasks)){
  b.onclick=()=>select(id);$('agentsGrid').append(b)
 }
 $('taskQuery').oninput=e=>tasks[active].q=e.target.value
-$('taskText').oninput=e=>tasks[active].text=e.target.value
+$('taskText').oninput=e=>{tasks[active].text=e.target.value;tasks[active].sources=[]}
 $('taskFile').onchange=async e=>{
- const id=active,t=tasks[id],file=e.target.files[0]
+ const id=active,t=tasks[id],files=[...e.target.files],file=files[0]
  if(!file)return
  t.busy=true;repaint()
  t.result=null;t.draft='';t.phase='Reading';t.lines=[];repaint();t.text='';$('taskText').value='';$('taskError').textContent=''
  try{
   if(id==='analysis'&&!/\.csv$/i.test(file.name))throw Error('Select a CSV file.')
-  const value=await workstation.extract(file,msg=>{
+  if(files.length>8||files.reduce((n,f)=>n+f.size,0)>20000000)throw Error('Select up to 8 files totalling 20 MB.')
+  const blocks=[],sources=[]
+  let total=0
+  for(const item of files){
+   if(tasks[id]!==t)return
+   const block=await workstation.extract(item,msg=>{
    if(active===id&&tasks[id]===t)$('taskError').textContent=msg
   })
-  if(tasks[id]===t){t.text=value;if(active===id){$('taskText').value=t.text;$('taskError').textContent=''}}
+   total+=block.length+(blocks.length?1:0)
+   if(total>1000000)throw Error('Combined text exceeds one million characters.')
+   blocks.push(block)
+   sources.push({name:item.name,end:total})
+  }
+  if(tasks[id]===t){t.sources=sources;t.text=blocks.join('\n');if(active===id){$('taskText').value=t.text;$('taskError').textContent=''}}
  }catch(err){if(active===id)$('taskError').textContent=err.message||'Could not read the file.'}
  finally{t.busy=false;t.phase='Ready';repaint()}
+}
+$('autoPlan').onchange=()=>{
+ $('chain').disabled=$('autoPlan').checked
+ if($('chain').disabled){$('chain').checked=false;$('followLabel').hidden=true}
 }
 $('chain').onchange=()=>$('followLabel').hidden=!$('chain').checked
 $('recall').onclick=async()=>{
  try{
   const row=await workstation.memory('read')
   if(!row)throw Error()
-  tasks.document.text=row.text
+  if(tasks.document.busy)return
+  Object.assign(tasks.document,{text:row.text,sources:row.sources||[],result:null,lines:[],draft:'',phase:'Ready'})
   select('document')
   $('retrieval').value='semantic'
   $('remember').checked=true
@@ -228,13 +247,14 @@ $('wipe').onclick=async()=>{
  catch{$('taskError').textContent='Storage unavailable.'}
 }
 $('printReport').onclick=()=>window.print()
-$('example').onclick=()=>{tasks[active].text=specs[active][3];tasks[active].q=specs[active][2];select(active)}
+$('example').onclick=()=>{tasks[active].sources=[];tasks[active].text=specs[active][3];tasks[active].q=specs[active][2];select(active)}
 $('taskForm').onsubmit=async e=>{
  e.preventDefault()
  const id=active,t=tasks[id],q=t.q.trim(),start=performance.now()
- const handoff=id!=='document'&&$('chain').checked
- const follow=$('follow').value.trim()
- const semantic=(id==='document'?$('retrieval'):$('chainMode')).value==='semantic',save=$('remember').checked
+ const auto=id!=='document'&&$('autoPlan').checked
+ let handoff=id!=='document'&&$('chain').checked
+ let follow=$('follow').value.trim()
+ const semantic=!auto&&(id==='document'?$('retrieval'):$('chainMode')).value==='semantic',save=$('remember').checked
  if(t.busy)return
  if(handoff&&(!follow||tasks.document.busy)){$('taskError').textContent='Enter a follow-up and wait for Document Q&A to be ready.';return}
  t.busy=true;t.phase='Running';t.result=null;t.draft='';t.lines=['Started '+specs[id][0]]
@@ -247,11 +267,24 @@ $('taskForm').onsubmit=async e=>{
    if(!semantic)r=retrieve(t.text,q)
    else{
     t.lines.push('Encoding passages on this device…');repaint()
-    try{r=await workstation.semantic(t.text,q,save)}
+    try{r=await workstation.semantic(t.text,q,save,t.sources)}
     catch(err){
-     if(err.message!=='Embedding model unavailable')throw err
-     r=retrieve(t.text,q);r.status='Recovered';r.trace.unshift('Embedding model unavailable · keyword fallback')
+     if(!/Embedding model unavailable|No close semantic match|Semantic mode needs/.test(err.message))throw err
+     r=retrieve(t.text,q);r.status='Recovered';r.trace.unshift(err.message+' · keyword fallback')
     }
+   }
+   if(t.sources?.length){
+    for(const hit of r.evidence){
+     const names=[]
+     let offset=0
+     for(const source of t.sources){
+      if(t.text.slice(offset,source.end).includes(hit.quote))names.push(source.name)
+      offset=source.end+1
+     }
+     if(!names.length)throw Error('Could not confirm the document source.')
+     hit.title=names.join(', ')+' · '+hit.title
+    }
+    r.trace.push('Verified source text across '+t.sources.length+' files')
    }
   }
   else{
@@ -269,6 +302,15 @@ $('taskForm').onsubmit=async e=>{
   r={status:'Review',summary:'Stopped for review',trace:[err.name==='TimeoutError'?'Time limit reached':err.message],evidence:[],guidance:'Check the input and provider before trying again.'}
  }
  if(tasks[id]!==t)return
+ if(auto&&r.status!=='Review'&&r.evidence.length){
+  const target=id==='analysis'?r.evidence.find(e=>e.quote.includes(' · mean ')):
+   id==='research'?r.evidence.find(e=>e.quote!==e.title):r.evidence[0]
+  if(target){
+   follow=(id==='analysis'?target.title+' mean':target.title).slice(0,120)
+   handoff=true
+   r.trace.push('Planner · selected '+(id==='analysis'?'numeric column':id==='research'?'abstract':'package')+' → local source check')
+  }else r.trace.push('Planner · no suitable follow-up evidence, kept initial result')
+ }
  if(handoff&&r.status!=='Review'&&r.evidence.length){
   const doc=tasks.document
   const corpus=r.evidence.map(e=>e.title+' — '+e.quote).join('\n')
@@ -279,7 +321,12 @@ $('taskForm').onsubmit=async e=>{
    const then=performance.now()
    let answer
    try{
-    answer=semantic?await workstation.semantic(corpus,follow,false):retrieve(corpus,follow)
+    try{answer=semantic?await workstation.semantic(corpus,follow,false):retrieve(corpus,follow)}
+    catch(error){
+     if(!semantic)throw error
+     answer=retrieve(corpus,follow);answer.status='Recovered';r.status='Recovered'
+     r.trace.push('Semantic handoff unavailable · verified by keyword search')
+    }
     if(!answer.evidence.every(e=>corpus.includes(e.quote)))throw Error('Quote mismatch')
     r.trace.push('Document Q&A · verified against upstream evidence')
     r.summary=answer.evidence[0].quote
@@ -295,6 +342,10 @@ $('taskForm').onsubmit=async e=>{
    logs.unshift(new Date().toLocaleTimeString()+' · Document Q&A · '+answer.status+' · '+answer.ms+' ms')
    recordEvent('Studio','Document Q&A',answer.status,answer.ms)
   }
+ }
+ if(r.status!=='Verified'){
+  r.diagnosis={signal:r.cause||r.fault||r.trace[0],outcome:r.status,next:r.guidance||'Check the original source before reuse.'}
+  r.trace.push('Observed issue · '+r.diagnosis.signal)
  }
  r.task=q||specs[id][0];r.finishedAt=new Date().toISOString();t.phase=r.status;t.result=r;t.busy=false
  t.lines.push(...r.trace)

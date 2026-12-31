@@ -23,6 +23,7 @@
 <nav><small>EXECUTION TRACE</small><b id="phase">Ready</b></nav>
 <strong id="answer">Waiting for a read</strong>
 <ol id="events"></ol>
+<label>Runbook language<select id="guideLang"><option value="en">English</option><option value="hi">हिन्दी</option></select></label>
 <div id="guide">The matching runbook will appear here.</div>
 <button id="explain" class="secondary" disabled>Select guidance with local AI</button>
 <p id="note">Optional SmolLM2 download on first use (about 205 MB). Runs on your device. Generated text can be wrong and cannot trigger actions.</p>
@@ -36,6 +37,22 @@
 (()=>{
 const $=id=>document.getElementById(id)
 const history=[]
+const hindi={
+ NET:'नेटवर्क से समय पर उत्तर नहीं मिला। दूसरी सेवा से एक बार जाँचें।',
+ HTTP:'सेवा उपलब्ध नहीं है। वैकल्पिक सेवा से एक बार जाँचें। दोबारा विफलता पर समीक्षा करें।',
+ DATA:'उत्तर का प्रारूप गलत है। पैकेज का नाम और संस्करण जाँचें।',
+ ACCESS:'अनुमति नहीं मिली। रुकें और सेवा के मालिक से संपर्क करें।',
+ QUOTA:'अनुरोध सीमा पूरी हुई। सीमा रीसेट होने तक प्रतीक्षा करें।',
+ NAME:'नाम नहीं मिला। पैकेज का सही नाम जाँचें।',
+ OK:'पैकेज का नाम और संस्करण प्रारूप सही हैं। कोई सुधार आवश्यक नहीं है।',
+ SAFE:'मानवीय समीक्षा आवश्यक है। पिछला सत्यापित परिणाम अलग रखें।'
+}
+function showGuide(){
+ if(!context)return
+ $('guide').textContent=$('guideLang').value==='en'?context.guide:
+  context.guide.split('\n').map(line=>hindi[line.slice(1,line.indexOf(']'))]||line).join('\n')
+}
+$('guideLang').onchange=showGuide
 let context='',worker=null,deadline
 function baseline(mode){
  const out=$('observed')
@@ -180,6 +197,7 @@ $('lookup').onsubmit=async e=>{
   $('phase').textContent=status
   $('answer').textContent=version?name+'@'+version+' · '+source:'Stopped for review'
   context={status,signal:faults.join(', ')||'healthy',guide}
+  showGuide()
   recordEvent(mode==='python'?'Python':mode==='normal'?'Browser':'Fault test',name+' / '+mode,status,ms,attempts,faults[0]||null)
   history.unshift({at:new Date().toISOString(),name,mode,status,attempts,ms,source,version,faults,scores,guide})
   history.splice(100)

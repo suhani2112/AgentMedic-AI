@@ -35,17 +35,20 @@ class Runbooks:
             self.db.executemany("INSERT INTO guides VALUES(?,?,?)",
                                 [(key, body, v.tobytes()) for (key, _, body), v in zip(GUIDES, vectors)])
 
+        # Immutable snapshot for concurrent ASGI worker threads.
+        self.rows = tuple(self.db.execute("SELECT id,body,vec FROM guides"))
+
     def search(self, text):
         q = self.vectorizer.transform([text]).toarray()[0]
         matches = [(float(q @ np.frombuffer(v)), key, body)
-                   for key, body, v in self.db.execute("SELECT id,body,vec FROM guides")]
+                   for key, body, v in self.rows]
         return sorted([r for r in matches if r[0] > 0], reverse=True)[:2] or [(0., *GUIDES[-1][::2])]
 
     def export(self):
         return dict(terms=self.vectorizer.get_feature_names_out().tolist(),
                     idf=self.vectorizer.idf_.tolist(),
                     guides=[dict(id=k, body=b, vector=np.frombuffer(v).tolist())
-                            for k,b,v in self.db.execute("SELECT id,body,vec FROM guides")])
+                            for k,b,v in self.rows])
 
 
 store = Runbooks()

@@ -25,7 +25,7 @@
 <h2>3. Compare predictions</h2>
 <p id="quality">Evaluation uses the newest 25% of eligible examples. Each prediction uses only earlier reads.</p>
 <div id="comparison"></div>
-<p id="finding"></p>
+<p id="classification"></p><p id="finding"></p>
 </section>
 <section id="publicReport">
 <small>SEPARATE EXPERIMENT · PUBLIC NPM</small>
@@ -98,13 +98,37 @@
   const cut=Math.floor(examples.length*.75)
   return {rows,train:examples.slice(0,cut),test:examples.slice(cut)}
  }
- function fit(train){
+ function fit(train,neural=false){
   const mu=[0,1,2].map(j=>mean(train.map(r=>r.x[j])))
   const sd=mu.map((v,j)=>Math.sqrt(mean(train.map(r=>(r.x[j]-v)**2)))||1)
   const scale=x=>[1,...x.map((a,j)=>(a-mu[j])/sd[j])]
   const w=[0,0,0,0]
   const probability=v=>1/(1+Math.exp(-v.reduce((s,a,j)=>s+a*w[j],0)))
   const points=train.map(r=>[scale(r.x),r.y])
+  if(neural){
+   // Four tanh units, deterministic initial weights and bounded SGD work.
+   const h=Array.from({length:4},(_,i)=>w.map((_,j)=>.3*Math.sin(4*i+j+1)))
+   const out=[.1,-.1,.2,-.2]
+   let bias=0
+   function forward(x){
+    const z=h.map(row=>Math.tanh(row.reduce((s,a,j)=>s+a*x[j],0)))
+    return [z,1/(1+Math.exp(-z.reduce((s,a,i)=>s+a*out[i],bias)))]
+   }
+   const epochs=Math.min(60,Math.ceil(60000/points.length))
+   for(let epoch=0;epoch<epochs;epoch++){
+    const rate=.04/(1+epoch*.05)
+    for(const [x,y] of points){
+     const [z,p]=forward(x),delta=rate*(p-y)
+     for(let i=0;i<4;i++){
+      const d=delta*out[i]*(1-z[i]**2)
+      for(let j=0;j<4;j++)h[i][j]-=d*x[j]
+      out[i]-=delta*z[i]
+     }
+     bias-=delta
+    }
+   }
+   return x=>forward(scale(x))[1]
+  }
   for(let step=0;step<300;step++){
    const g=[0,0,0,0]
    for(const [x,y] of points){
@@ -142,6 +166,7 @@
   $('split').textContent='Minimum 60 reads per source. The first 5 provide context. Each outcome class needs 5 training examples and 3 evaluation examples. Test scenarios never count.'
  }
  function clearModel(){
+  $('classification').textContent=""
   candidate=null;newCount=0;lastSeen=null
   $('personal').textContent=''
   $('comparison').replaceChildren()
@@ -152,16 +177,32 @@
   if($('fit').disabled)return
   const {train,test,rows}=dataset()
   newCount=0
+  const neural=fit(train,true)
   const predict=fit(train),base=mean(train.map(r=>r.y))
   const loss=f=>mean(test.map(r=>(f(r.x)-r.y)**2))
   const score=loss(predict),reference=loss(()=>base)
   $('quality').textContent=train.length+' older examples for fitting · '+test.length+' newer examples for evaluation. Lower Brier score is better.'
   $('comparison').replaceChildren()
-  for(const cells of [['Model','Brier','Next risk'],['Training event rate',reference.toFixed(4),(100*base).toFixed(1)+'%'],['Personal logistic',score.toFixed(4),(100*predict(features(rows))).toFixed(1)+'%']]){
+  for(const cells of [['Model','Brier','Next risk'],['Training event rate',reference.toFixed(4),(100*base).toFixed(1)+'%'],['Personal logistic',score.toFixed(4),(100*predict(features(rows))).toFixed(1)+'%'],['Neural comparison',loss(neural).toFixed(4),(100*neural(features(rows))).toFixed(1)+'%']]){
    const line=document.createElement('div')
    for(const cell of cells){const v=document.createElement('span');v.textContent=cell;line.append(v)}
    $('comparison').append(line)
   }
+  const scored=test.map(row=>({p:predict(row.x),y:row.y})).sort((a,b)=>a.p-b.p)
+  let wins=0,neg=0,tp=0,fp=0
+  for(let i=0;i<scored.length;){
+   let j=i,pos=0
+   while(j<scored.length&&scored[j].p===scored[i].p)pos+=scored[j++].y
+   const negatives=j-i-pos
+   wins+=pos*(neg+negatives/2)
+   neg+=negatives
+   if(scored[i].p>=.5){tp+=pos;fp+=negatives}
+   i=j
+  }
+  const positives=test.length-neg
+  const pct=x=>(100*x).toFixed(1)+'%'
+  $('classification').textContent='Logistic holdout · threshold 0.50 · precision '+(tp+fp?pct(tp/(tp+fp)):'undefined (no predicted incidents)')+
+   ' · recall '+pct(tp/positives)+' · F1 '+pct(2*tp/(tp+fp+positives))+' · ROC AUC '+(wins/(positives*neg)).toFixed(3)
   candidate=score<reference?{predict,source:src(),scope:scope(),window:rows.slice(-5)}:null
   $('finding').textContent=src()==='SDK'?(candidate?'Lower holdout error. The next estimate applies only to the uploaded agent.':'No improvement over the baseline. Treat the comparison as exploratory.'):candidate?'Lower error on this split. A separate personal estimate will appear on matching live checks until refresh or reset.':'The personal model did not beat the baseline. No personal score enabled.'
  }

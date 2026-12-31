@@ -16,6 +16,29 @@ from knowledge import store
 TOOLS = {"research": ("Crossref", "OpenAlex"), "api": ("PyPI", "PyPI releases")}
 OUTCOMES = defaultdict(lambda: deque(maxlen=40))
 LOCK = Lock()
+# Only transport failures count. Never route around access or quota responses.
+BREAKERS = {}
+TRANSIENT = {"server outage", "timeout", "network unavailable"}
+
+
+def initial_provider(agent):
+    primary, backup = TOOLS[agent]
+    with LOCK:
+        if agent == "research" and BREAKERS.get(primary, (0, 0))[1] > time.monotonic():
+            return backup
+    return primary
+
+
+def observe(provider, fault):
+    if provider != "Crossref":
+        return
+    with LOCK:
+        count, until = BREAKERS.get(provider, (0, 0))
+        if fault not in TRANSIENT:
+            BREAKERS.pop(provider, None)
+        elif until <= time.monotonic():
+            BREAKERS[provider] = (0, time.monotonic()+30) if count >= 2 else (count+1, 0)
+
 
 
 class Job(BaseModel):
@@ -150,6 +173,7 @@ def build(client):
             fault="network unavailable"
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError):
             fault="invalid schema"
+        observe(p, fault)
         ms=round((time.monotonic()-start)*1000)
         trace=s["trace"]+[f"{p} · {fault or 'validated response'} · {ms} ms"]
         return dict(evidence=records, attempts=s["attempts"]+1, fault=fault,
@@ -176,6 +200,8 @@ def build(client):
 
     def route(s):
         ok=s["fault"] in ("server outage","timeout","network unavailable","invalid schema","no matching records","identity mismatch")
+        if s["trace"][0].startswith("Cooldown"):
+            return "finish"
         return "repair" if ok and s["attempts"]==1 else "finish"
 
     graph=StateGraph(State)
@@ -189,7 +215,11 @@ def build(client):
 
 
 def execute(job, client):
-    state=build(client).invoke(dict(agent=job.agent,query=job.query,provider=TOOLS[job.agent][0],
-                                    attempts=0,trace=[],elapsed=0))
+    provider = initial_provider(job.agent)
+    bypass = provider != TOOLS[job.agent][0]
+    trace = ["Cooldown · Crossref unavailable, using OpenAlex"] if bypass else []
+    state=build(client).invoke(dict(agent=job.agent,query=job.query,provider=provider,
+                                    attempts=0,trace=trace,elapsed=0,
+                                    cause="server outage" if bypass else ""))
     state.pop("query",None)
     return state

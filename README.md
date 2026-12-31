@@ -10,7 +10,7 @@ AgentMedic monitors tool calls, validates results and records when a recovery su
 
 Open **Agent studio → Data analysis**. Enable **Send results to Document Q&A**, keep the example question and run. The CSV agent computes summaries. The document agent receives the evidence, searches for the requested measure and checks its quote. Inspect the trace or use **Print / Save as PDF**. The same handoff is available for research and package metadata. A handoff uses the previous agent’s result. It never sends a follow-up to an external provider.
 
-For paraphrases, use **Document Q&A → Semantic**. The optional MiniLM download is about 45 MB with its runtime. The index uses exact cosine ranking over up to 120 passages. The storage checkbox saves the most recent text and vectors in this browser. **Delete saved document** removes that saved copy. Clear studio separately to remove open inputs. Devices shared with others should leave storage off.
+For paraphrases, use **Document Q&A → Semantic**. The optional MiniLM download is about 45 MB with its runtime. Choose up to eight files (5 MB each, 20 MB total). The local index filters up to 120 passages by cosine similarity and ranks matches using 85% similarity and 15% query term coverage. Failed semantic searches can fall back to keyword matching over 6,000 passages. Editing the merged text removes file attribution. The storage checkbox saves the most recent text and vectors in this browser. **Delete saved document** removes that saved copy. Clear studio separately to remove open inputs. Devices shared with others should leave storage off.
 
 ## Agent studio
 
@@ -23,9 +23,17 @@ Open **Agent studio** and run any card. Start a second card while the first is w
 | Document Q&A | Local TXT, Markdown, CSV, PDF (including scans) or DOCX up to 5 MB | Retrieves keyword or MiniLM matches and quotes passages. Low overlap triggers review. Matching text can still be irrelevant. |
 | API check | Public Python package name → PyPI | Validates name and version. A release index without a verified current version remains in review. |
 
-Research and API inputs go to the Render service and public providers. Studio files are processed locally. Optional browser storage keeps one document across sessions. Files are limited to one million extracted characters and PDFs to 80 pages. Pages without text use Tesseract.js OCR locally. For mixed pages or broken text layers, choose **Read every PDF page as an image** before uploading. English is the default, with Hindi + English available. The engine and language data require network access on first use. Check extracted text, especially numbers, before relying on it. OCR takes up to 90 seconds per page before the app reports a timeout. Downloaded reports can contain excerpts. Review before sharing. Source summary runs without model downloads. The optional local SmolLM2 or larger Qwen2.5 model (roughly 800 MB) selects an evidence quote. If the generated text is unsupported, a deterministic source excerpt replaces it. This guards against unsupported output, not every kind of hallucination. SmolLM2 downloads about 205 MB on first use.
+Research and API inputs go to the Render service and public providers. Studio files are processed locally. Optional browser storage keeps the latest collection, including file names and vectors, across sessions in IndexedDB. Files are limited to one million extracted characters and PDFs to 80 pages. Pages without text use Tesseract.js OCR locally. For mixed pages or broken text layers, choose **Read every PDF page as an image** before uploading. English is the default, with Hindi + English available. The engine and language data require network access on first use. Check extracted text, especially numbers, before relying on it. OCR takes up to 90 seconds per page before the app reports a timeout. Downloaded reports can contain excerpts. Review before sharing. Source summary runs without model downloads. The optional local SmolLM2 or larger Qwen2.5 model (roughly 800 MB) selects an evidence quote. If the generated text is unsupported, a deterministic source excerpt replaces it. This guards against unsupported output, not every kind of hallucination. SmolLM2 downloads about 205 MB on first use.
 
 The server permits at most two reads. The second action is ranked by recent outcomes per task, fault and provider in process memory. Results reset when the service restarts. Permission and quota errors stop immediately. Studio analytics excludes file names, contents and queries. Cloud history and personal training exclude studio events.
+
+## Operations
+
+- **Auto-plan** selects a numeric column, research abstract or package record for one local evidence check. It skips unsuitable evidence. The rule-based planner cannot request new network destinations. The report records signals and actions. These signals do not prove the underlying cause.
+- Three transient Crossref failures open a 30-second circuit breaker per process. Research requests during cooldown use only OpenAlex. Permission and quota responses stop the current run. Live registry guidance is available in English and Hindi.
+- **Analytics** reports median and P95 for the latest 20 timed events in the selected view. Three consecutive reviews on a live source trigger an in-tab alert. A verified or recovered result on that source clears it. Alerts do not run in the background.
+- **Training** compares an event-rate baseline, logistic regression and a four-unit neural network by holdout Brier score. Only logistic regression is eligible for live estimates. Precision, recall and F1 use a 0.50 threshold. ROC AUC gives tied pairs half credit. Evaluation uses the newest quarter of examples. Repeated evaluation and small samples limit interpretation.
+- Run `python load_check.py` in a fresh process to exercise 200 local ASGI dashboard reads with eight concurrent workers and verify the public 60-request limit. This excludes network latency and remote hosting. JSON POST routes require a declared length up to 8192 bytes.
 
 ## Two-minute demo
 
@@ -48,7 +56,7 @@ flowchart TD
     T -->|Resolved or stop| H[Evidence and status]
     UI --> Local[Local CSV and document tools]
     Local --> E[Source excerpts]
-    E --> QA[Optional document follow-up]
+    E --> QA[Manual or rule-based document follow-up]
     QA --> VQ[Check quote against upstream evidence]
     H --> E
     E --> AI[Optional on-device AI]

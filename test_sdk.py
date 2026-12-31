@@ -63,3 +63,17 @@ class SDK(TestCase):
             tool()
         self.assertTrue(tool())
         self.assertEqual(history()[0]['action'],'fallback')
+
+    def test_spans(self):
+        from unittest.mock import Mock
+        tracer = Mock()
+        @monitor(tracer=tracer)
+        def echo(value):
+            return value
+        self.assertEqual(echo("private payload"),"private payload")
+        attrs=tracer.start_span.call_args.kwargs["attributes"]
+        self.assertEqual(attrs["agentmedic.outcome"],"verified")
+        self.assertNotIn("private payload",str(attrs))
+        tracer.start_span.return_value.end.assert_called_once()
+        tracer.start_span.side_effect=RuntimeError()
+        self.assertEqual(echo(2),2)

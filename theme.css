@@ -81,3 +81,16 @@ nav{flex-wrap:wrap}
 [data-theme=light] button:not(#themeToggle):not(#erase):not(#forget):not(#tabs button):not(#agentsGrid button){color:white}
 [data-theme=light] :is(#records,#legend) span[style]{color:#174d6d!important}
 }
+#incident{padding:12px 16px;border-left:4px solid #ffba73;background:#392919;color:#ffe5c2;border-radius:8px;margin-bottom:16px}
+#pulse{margin:0 0 18px;background:linear-gradient(115deg,#132b34,#121f32)}
+#pulse nav{margin-top:10px;flex-wrap:wrap}
+#pulse p{margin:8px 0 0}
+#sample{color:var(--mint);font-variant-numeric:tabular-nums}
+#metrics>div{border-top:3px solid var(--line)}
+#metrics>div:nth-child(2){border-top-color:var(--blue)}
+#metrics>div:nth-child(3){border-top-color:var(--mint)}
+#metrics>div:nth-child(4){border-top-color:#efa95f}
+#metrics strong{font-variant-numeric:tabular-nums}
+#sourceOptions details{margin:14px 0}
+summary{cursor:pointer;color:var(--blue)}
+@media print{#incident{display:none}}

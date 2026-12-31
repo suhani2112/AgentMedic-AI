@@ -1,4 +1,4 @@
-"""Local-only SDK. Never persist arguments, outputs or exception messages."""
+"""Local-first SDK. Never persist arguments, outputs or exception messages."""
 import asyncio
 from contextlib import closing
 from functools import wraps
@@ -62,12 +62,25 @@ def _safe(fn, *args):
         warnings.warn("AgentMedic telemetry unavailable", RuntimeWarning, stacklevel=2)
 
 
-def monitor(fn=None, *, name=None, read_only=False, fallback=None, verify=None):
+def monitor(fn=None, *, name=None, read_only=False, fallback=None, verify=None, tracer=None):
     """Decorate a normal or coroutine function. Only read_only=True permits a second call."""
     if fallback is not None and not read_only:
         raise ValueError("Fallback requires an explicitly read-only call")
     if verify is not None and inspect.iscoroutinefunction(verify):
         raise TypeError("Use a synchronous validator")
+
+    def publish(event):
+        if tracer is not None:
+            try:
+                end = time.time_ns()
+                span = tracer.start_span("agentmedic.run",
+                    start_time=end-int(event["latency_ms"]*1_000_000),
+                    attributes={"agentmedic."+k:v for k,v in event.items() if v is not None})
+                span.end(end_time=end)
+            except Exception:
+                # Instrumentation failures must not change application results.
+                pass
+        _safe(_save,event)
 
     def decorate(func):
         if inspect.isgeneratorfunction(func) or inspect.isasyncgenfunction(func):
@@ -125,7 +138,7 @@ def monitor(fn=None, *, name=None, read_only=False, fallback=None, verify=None):
                             raise
             finally:
                 event["latency_ms"]=round((time.perf_counter()-start)*1000,3)
-                _safe(_save,event)
+                publish(event)
 
         @wraps(func)
         async def async_call(*args, **kwargs):
@@ -145,7 +158,7 @@ def monitor(fn=None, *, name=None, read_only=False, fallback=None, verify=None):
                             raise
             finally:
                 event["latency_ms"]=round((time.perf_counter()-start)*1000,3)
-                await asyncio.to_thread(_safe,_save,event)
+                await asyncio.to_thread(publish,event)
         return async_call if asynchronous else sync
 
     return decorate(fn) if fn is not None else decorate

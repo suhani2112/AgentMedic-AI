@@ -174,7 +174,7 @@ const workstation=(()=>{
    tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error)
   })}finally{db.close()}
  }
- async function semantic(text,q,save){
+ async function semantic(text,q,save,sources=[]){
   const parts=text.split(/\n+|(?<=[.!?])\s+/).flatMap(s=>s.trim().match(/[\s\S]{1,550}/g)||[]).filter(Boolean)
   if(!parts.length||parts.length>120)throw Error('Semantic mode needs 1–120 passages. Try a shorter document or keyword search.')
   const stored=save?await memory('read').catch(()=>null):null
@@ -182,14 +182,20 @@ const workstation=(()=>{
   const [query,...fresh]=await embed(cached?[q]:[q,...parts])
   const vectors=cached?stored.vectors:fresh
   const trace=[(cached?'Reused':'Encoded')+' '+parts.length+' MiniLM vectors · '+query.length+' dimensions']
-  if(save&&!cached){
-   try{await memory('save',{text,vectors});trace.push('Saved the latest document on this device')}
+  if(save&&(!cached||JSON.stringify(stored.sources)!==JSON.stringify(sources))){
+   try{await memory('save',{text,vectors,sources});trace.push('Saved the latest document on this device')}
    catch{trace.push('Storage unavailable · using this tab only')}
   }
   const ranked=vectors.map((v,i)=>({i,score:v.reduce((s,x,j)=>s+x*query[j],0)})).sort((a,b)=>b.score-a.score)
-  const hits=ranked.filter(r=>r.score>=.32).slice(0,3)
+  const words=s=>new Set(s.toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu)||[])
+  const terms=words(q)
+  const hits=ranked.filter(r=>r.score>=.32).map(r=>{
+   const tokens=words(parts[r.i])
+   const overlap=[...terms].filter(w=>tokens.has(w)).length/Math.max(1,terms.size)
+   return {...r,rank:.85*r.score+.15*overlap}
+  }).sort((a,b)=>b.rank-a.rank).slice(0,3)
   if(!hits.length)throw Error('No close semantic match. Check the document or rephrase.')
-  return {summary:'Top passage · '+(hits[0].i+1),status:'Verified',trace:[...trace,'Cosine similarity ranked the passages','Original text retained · similarity does not establish truth'],
+  return {summary:'Top passage · '+(hits[0].i+1),status:'Verified',trace:[...trace,'Hybrid ranking · 85% cosine, 15% query coverage','Original text retained · similarity does not establish truth'],
    evidence:hits.map(({i,score})=>({title:'Passage '+(i+1)+' · cosine '+score.toFixed(3),quote:parts[i]}))}
  }
  return {memory,extract,semantic,embed}

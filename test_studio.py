@@ -1,12 +1,14 @@
 import unittest
 import httpx
-from agents import Job, OUTCOMES, execute
+from agents import BREAKERS, Job, OUTCOMES, execute
 from fastapi.testclient import TestClient
 from app import app
 
 
 class Studio(unittest.TestCase):
     def setUp(self):
+        BREAKERS.clear()
+        self.addCleanup(BREAKERS.clear)
         OUTCOMES.clear()
         self.calls=[]
 
@@ -53,3 +55,20 @@ class Studio(unittest.TestCase):
         with TestClient(app) as c:
             for query in ["https://example.org", "../", ""]:
                 self.assertEqual(c.post("/agents",json=dict(agent="api",query=query)).status_code,422)
+
+    def test_cooldown(self):
+        for _ in range(3):
+            self.run_tools("research",[(503,{}),(503,{})])
+        result=self.run_tools("research",[(200,{"results":[
+            {"title":"Paper","doi":"10.1234/paper","abstract_inverted_index":{"Verified":[0]}}]})])
+        self.assertEqual(self.calls[-1],"api.openalex.org")
+        self.assertEqual(result["status"],"Recovered")
+        self.assertEqual(result["attempts"],1)
+        BREAKERS["Crossref"]=(0,0)
+        self.run_tools("research",[(403,{})])
+        self.assertEqual(self.calls[-1],"api.crossref.org")
+
+    def test_request_limits(self):
+        with TestClient(app) as c:
+            self.assertEqual(c.post("/agents",json={"query":"a"*9000}).status_code,413)
+            self.assertEqual(c.get("/health").headers["x-content-type-options"],"nosniff")
