@@ -4,13 +4,32 @@ import sqlite3
 from contextlib import closing
 from typing import Literal
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from pathlib import Path
+from collections import deque
+import time
 from pydantic import BaseModel, Field
 from engine import agent, explain
 from model import forecast
 
 app = FastAPI(title="AgentMedic AI")
 DB = os.getenv("DB_PATH", "runs.db")
+
+
+PUBLIC = os.getenv("PUBLIC_DEMO") == "1"
+requests_window = deque()
+
+
+@app.middleware("http")
+async def capacity(request, call_next):
+    if PUBLIC and request.url.path.startswith(("/packages/", "/runs", "/predict")):
+        now = time.monotonic()
+        while requests_window and now - requests_window[0] >= 60:
+            requests_window.popleft()
+        if len(requests_window) >= 60:
+            return JSONResponse({"detail": "Demo busy. Retry in one minute."}, status_code=429)
+        requests_window.append(now)
+    return await call_next(request)
 
 
 class Window(BaseModel):
@@ -29,7 +48,12 @@ class Demo(Window):
 
 @app.get("/")
 def home():
-    return FileResponse("index.html")
+    page = Path("index.html").read_text()
+    page = page.replace("</header>", "</header>" + Path("server_panel.html").read_text())
+    if PUBLIC:
+        page = page.replace("Shared demo history", "This tab only")
+        page = page.replace('data-history="shared"', 'data-history="tab"')
+    return HTMLResponse(page)
 
 
 @app.get("/health")
@@ -45,7 +69,9 @@ def predict(data: Window):
 @app.post("/runs")
 def run(data: Demo):
     s = agent.invoke(dict(scenario=data.scenario, sku=data.sku, window=data.features()))
-    s["summary"], s["source"] = explain(s)
+    s["summary"], s["source"] = (s.get("reference", "Inventory read verified."), "Runbook") if PUBLIC else explain(s)
+    if PUBLIC:
+        return s
     with closing(sqlite3.connect(DB)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, body TEXT)")
         db.execute("INSERT INTO runs(body) VALUES (?)", (json.dumps(s),))
@@ -55,6 +81,8 @@ def run(data: Demo):
 
 @app.get("/runs")
 def recent():
+    if PUBLIC:
+        return []
     with closing(sqlite3.connect(DB)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='runs'").fetchone():
             return []

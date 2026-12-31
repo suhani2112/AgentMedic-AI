@@ -62,3 +62,4 @@ class Monitor:
             with closing(sqlite3.connect(self.path)) as db, db:
                 db.execute("""INSERT INTO calls(tool,ms,attempts,fault,action,outcome)
                     VALUES(?,?,?,?,?,?)""", (tool, ms, attempts, fault, action, outcome))
+                db.execute("DELETE FROM calls WHERE id <= (SELECT max(id)-5000 FROM calls)")

@@ -94,3 +94,11 @@ Pass zero-argument callables for primary and replica. The first prediction is No
 Run `python benchmark.py` for [retrieval and recovery checks](benchmark.txt). The hand-authored probes include a missed paraphrase, 'request took too long'. The 28-case mock HTTP grid tests identity mismatch, timeout, gateway failure, rate limits and access refusal. The 21 escalations include repeated stop cases with different unused second responses. These checks measure policy behavior, not reliability on real traffic.
 
 To test the exported UI, install Playwright and Chrome, export the site and run `python browser_check.py`. Set CHROME_BIN for a nonstandard browser path. CI checks desktop Chrome at mobile width with controlled responses, then checks the public site with live npm and jsDelivr reads. The optional model is outside CI. No production uptime, model accuracy or cross-browser guarantee is implied.
+
+## Optional Python web service
+
+[Deploy this repo to Render](https://render.com/deploy?repo=https://github.com/suhani2112/AgentMedic-AI)
+
+The included render.yaml requests a free Docker web service, checks /health and disables automatic redeploys. Review your workspace limits before deploying. Open the resulting service root to run the Python lookup or LangGraph lab. Check /docs for the API. This deployment is independent of the static Space.
+
+PUBLIC_DEMO=1 keeps simulation history in the current tab, disables Ollama calls and caps application requests to 60 per minute across the process. The read-only package endpoint uses shared recent timing and fault telemetry. SQLite keeps up to 5,000 monitor records on ephemeral storage. Public package names appear in HTTP paths. This preview has no login, persistent data guarantee or production SLA.

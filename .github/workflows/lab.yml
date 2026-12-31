@@ -16,9 +16,12 @@ jobs:
       - run: python -m unittest -v
       - run: docker build -t agentmedic .
       - run: |
-          docker run --name lab -d -p 127.0.0.1:7860:7860 agentmedic
+          docker run -e PUBLIC_DEMO=1 --name lab -d -p 127.0.0.1:7860:7860 agentmedic
           for i in {1..30}; do
-            if curl -fsS --max-time 3 http://localhost:7860/health; then exit 0; fi
+            if curl -fsS --max-time 3 http://localhost:7860/health; then
+              curl -fsS http://localhost:7860/ | grep "Run Python check"
+              exit 0
+            fi
             sleep 2
           done
           docker logs lab

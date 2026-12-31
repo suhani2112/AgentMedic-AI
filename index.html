@@ -9,7 +9,7 @@ input,select,button{font:inherit;color:inherit;background:#0b1625;width:100%;bor
 button{background:#62e2c1;color:#08231f;font-weight:bold;border:none;cursor:pointer;margin:12px 0 0}button:disabled{opacity:.5}label{font-size:14px;display:block;flex:1}
 progress{width:100%;accent-color:#62e2c1}li{padding:6px}li::marker{color:#62e2c1}article{margin:18px 0}#history button{text-align:left;background:#18293c;color:#e0efff;font:14px monospace}#history button:hover{background:#294260}h2{margin:0 0 12px;font-size:20px}output{color:#ffd38b}@media(max-width:700px){main{grid-template-columns:1fr}section,form{padding:16px}}
 </style>
-<header><strong><b>✚</b> AgentMedic AI</strong><a href="/docs">API docs ↗</a></header>
+<body data-history="shared"><header><strong><b>✚</b> AgentMedic AI</strong><a href="/docs">API docs ↗</a></header>
 <h1>Recovery lab</h1><p>Inject a fault into an inventory agent and inspect each recovery step. Synthetic telemetry only.</p>
 <main><form id="controls"><h2>Simulate a read</h2>
 <label>Fault scenario<select id="scenario"><option value="timeout">Transient timeout</option><option value="schema">Unexpected JSON wrapper</option><option value="lookup">Malformed SKU</option><option value="denied">Permission denied</option><option value="outage">Persistent outage</option><option value="healthy">No fault</option></select></label>
@@ -36,8 +36,10 @@ function show(s){
  el('source').textContent=s.source
  el('summary').textContent=s.summary
 }
+const localRuns=[]
+const tabOnly=document.body.dataset.history==='tab'
 async function refresh(){
- const runs=await (await fetch('/runs')).json()
+ const runs=tabOnly?localRuns:await (await fetch('/runs')).json()
  el('history').replaceChildren(...runs.map(s=>{
   const b=document.createElement('button')
   b.textContent=[s.sku,s.scenario,s.status,s.attempts+' read(s)',s.window[0]+' ms'].join('  /  ')
@@ -53,7 +55,9 @@ el('controls').onsubmit=async e=>{
  const data={scenario:el('scenario').value,sku:el('sku').value,latency_ms:+el('latency').value,retries:+el('retry').value,error_rate:el('rate').value/100}
  const r=await fetch('/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
  if(!r.ok)throw Error()
- show(await r.json())
+ const record=await r.json()
+ if(tabOnly){localRuns.unshift(record);localRuns.splice(20)}
+ show(record)
  await refresh()
  }catch{el('error').textContent='Could not load run. Check the API and retry.'}
  finally{el('launch').disabled=false}

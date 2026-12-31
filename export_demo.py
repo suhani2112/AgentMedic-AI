@@ -49,7 +49,7 @@ html = html.replace('<a href="/docs">API docs', '<a href="https://github.com/suh
 html = html.replace("Inject a fault into an inventory agent and inspect each recovery step. Synthetic telemetry only.",
                     "Replay recorded LangGraph traces. Both models score synthetic telemetry in your browser.")
 html = html.replace("Shared demo history", "This tab only").replace("Run simulation →", "Score & replay →")
-html = html.replace("<script>", "<script>" + script).replace(" const runs=await (await fetch('/runs')).json()", "")
+html = html.replace("<script>", "<script>" + script).replace(" const runs=tabOnly?localRuns:await (await fetch('/runs')).json()", "")
 html = html[:html.index(" const r=await fetch")] + " replay(data)\n" + html[html.index(" await refresh()"):]
 html = html.replace("</main>", "</main>" + Path("inspect.html").read_text())
 assert "fetch(" not in html
