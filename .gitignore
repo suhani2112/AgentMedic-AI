@@ -2,3 +2,4 @@ runs.db*
 .venv/
 .env
 __pycache__/
+site/

@@ -23,6 +23,7 @@ jobs:
           done
           docker logs lab
           exit 1
+      - run: python export_demo.py
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'suhani2112/AgentMedic-AI'
         env:
           HF_SPACE: suhani2112/AgentMedic-AI

@@ -44,8 +44,10 @@ POST /predict accepts latency_ms, retries and error_rate (fraction from 0 to 1).
 
 Run `python model.py` to reproduce [evaluation](evaluation.txt). Logistic regression and a two-hidden-layer neural network fit 4,000 generated windows at startup. A separate seed produces 1,000 holdout windows. Higher AUROC means better ranking. Lower Brier score means smaller probability error. The neural model ranks slightly better but has slightly higher probability error. Neither has been validated on production traces. Injected faults are selected independently of the forecast. History is for inspection and does not retrain the models.
 
-## Deploy the same source
+## Public replay demo
 
-Use a dedicated new Hugging Face Docker Space. In GitHub Actions settings add a repository secret named HF_TOKEN with permission to create and write the target Space and a variable named HF_SPACE set to your-username/AgentMedic-AI. Run Verify and publish on main. The publish step creates a public Space and uploads only the runtime files after tests and a container health check. Subsequent main pushes repeat this process. Never commit tokens. For manual publishing from the repo root, set the same environment variables, install huggingface_hub and run python publish.py.
+[Open AgentMedic AI](https://huggingface.co/spaces/suhani2112/AgentMedic-AI)
 
-Check /health and try both timeout scenarios after deployment. This is a shared demo with no authentication or rate limiting. Add tenant isolation, access controls, persistent storage and real trace evaluation before connecting production systems.
+The hosted Static Space runs both fitted models in JavaScript and replays 12 recorded LangGraph executions (six scenarios × two SKUs). History lasts until refresh. Run locally for live graph execution, API routes, SQLite and optional Ollama explanations.
+
+Run `python export_demo.py` to build site/index.html. On main, GitHub Actions runs tests, checks the Docker API, exports the site, then uses the HF_TOKEN repository secret to publish the two static files to suhani2112/AgentMedic-AI. Forks must configure their own destination and workflow guard. Never commit credentials.
