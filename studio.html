@@ -1,0 +1,270 @@
+<div id="studio" hidden>
+<small>AGENT WORKSPACE</small>
+<h1>Agent studio</h1>
+<p>Choose a task, edit the example and run it. Switch cards to inspect another agent while a read is running.</p>
+<div id="agentsGrid"></div>
+<main>
+<form id="taskForm">
+<h2 id="taskTitle"></h2>
+<p id="taskInfo"></p>
+<label id="fileBox">Local file · UTF-8 · max 1 MB<input id="taskFile" type="file"></label>
+<label id="textBox">Or paste text<textarea rows="6" id="taskText" maxlength="1000000"></textarea></label>
+<label id="queryBox"><span id="queryLabel"></span><input id="taskQuery" maxlength="120"></label>
+<button id="taskRun">Run agent →</button>
+<button type="button" class="secondary" id="example">Restore example</button>
+<output id="taskError"></output>
+</form>
+<section aria-live="polite">
+<nav><small>RESULT &amp; EVIDENCE</small><b id="taskPhase">Ready</b></nav>
+<h2 id="taskSummary"></h2>
+<div id="evidence"></div>
+<ol id="taskTrace"></ol>
+<p id="taskGuide"></p>
+<button class="secondary" id="generate" disabled>Generate local report</button>
+<p id="draft">Optional local AI · about 205 MB on first use. Only exact source excerpts are accepted.</p>
+<button class="secondary" id="saveReport" disabled>Download report ↓</button>
+</section>
+</main>
+<section id="fleet">
+<nav><h2>Activity log</h2><button id="forget">Clear studio</button></nav>
+<p>Health is the share of the last 20 runs that returned a verified or recovered result. Dots show verified (blue), recovered (green) and review (orange) outcomes. Analytics only receives agent type, status and timing.</p>
+<div id="activity"></div>
+</section>
+</div>
+<style>
+#tabs{flex-wrap:wrap;gap:8px 22px}
+#agentsGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+#agentsGrid button{background:#142133;border:1px solid var(--line);color:inherit;text-align:left;padding:15px;margin:0;border-radius:13px}
+#agentsGrid button[aria-pressed=true]{border-color:var(--mint);background:#123034}
+#agentsGrid span{display:block;font-size:12px;color:var(--pale);margin-top:8px;font-weight:400}
+#agentsGrid i{display:inline-block;width:7px;height:7px;border-radius:50%;margin:0 2px 0 0}
+#studio p{font-size:14px}
+#taskSummary{margin-top:18px;overflow-wrap:anywhere}
+#taskText{min-height:130px;resize:vertical;margin-top:8px}
+#taskFile{max-width:100%}
+#taskForm label{min-width:0}
+#evidence{max-height:340px;overflow:auto}
+#evidence article{overflow-wrap:anywhere;margin:8px 0;padding:12px;border-radius:8px;background:#0b1523}
+#evidence p{margin:5px 0}
+#fleet{margin:18px 0}
+#forget{background:none;width:auto;color:var(--blue);font-size:13px}
+#activity div{border-top:1px solid var(--line);padding:10px 0;font-size:14px}
+#draft{overflow-wrap:anywhere}
+@media(max-width:720px){#agentsGrid{grid-template-columns:1fr 1fr}#tabs{display:flex;justify-content:flex-start;gap:0 18px}#tabs button{font-size:14px;height:auto;padding:12px 0}#studio main>*{min-width:0}}
+</style>
+<script>
+(()=>{
+const $=id=>document.getElementById(id)
+const specs={
+ research:['Research','Public research topic','agent reliability','', 'Search scholarly metadata via OpenAlex or Crossref. Use public topics only. Results are excerpts, not independent fact checks.'],
+ analysis:['Data analysis','','','City,Orders,Revenue\nJaipur,8,1200\nMumbai,12,2300\nJaipur,6,910','Analyze a CSV locally. Check missing values, duplicates and numeric summaries.'],
+ document:['Document Q&A','Question','How long is the return window?','The return window is 30 days after delivery.\nOrders are dispatched within two working days.\nRefunds go to the original payment method.','Search a TXT or Markdown file locally. Answers quote the strongest matching passages.'],
+ api:['API check','Public PyPI package','requests','','Validate public Python package metadata. No code is installed or executed.']
+}
+const tasks=Object.fromEntries(Object.entries(specs).map(([id,s])=>[id,{q:s[2],text:s[3],runs:[],phase:'Ready',lines:[],busy:false}]))
+let active='research',logs=[],worker,deadline
+function parseCSV(text,sep){
+ const rows=[]
+ let row=[],field='',quoted=false,closed=false
+ for(let i=0;i<=text.length;i++){
+  const c=text[i]??'\n'
+  if(quoted){
+   if(c==='"'){if(text[i+1]==='"'){field+='"';i++}else{quoted=false;closed=true}}
+   else field+=c
+  }else if(c===sep||c==='\n'){
+   row.push(field.trim());field='';closed=false
+   if(row.length>100)throw Error('Limit the table to 100 columns.')
+   if(c==='\n'){
+    if(row.length>1||row[0])rows.push(row)
+    if(rows.length>10001)throw Error('Limit the table to 10,000 data rows.')
+    row=[]
+   }
+  }else if(closed){if(c.trim())throw Error('Unexpected text after a quoted field.')}
+  else if(c==='"'&&!field){quoted=true}
+  else field+=c
+ }
+ if(quoted)throw Error('Unclosed CSV quote.')
+ return rows
+}
+function analyze(raw){
+ const text=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
+ const first=text.split('\n')[0].replace(/"(?:[^"]|"")*"/g,'')
+ const sep=[',',';','\t'].sort((a,b)=>first.split(b).length-first.split(a).length)[0]
+ const [header,...rows]=parseCSV(text,sep)
+ if(!header||!rows.length)throw Error('Include a header and at least one data row.')
+ if(header.some(v=>!v)||new Set(header).size!==header.length)throw Error('Use distinct nonempty headers.')
+ if(rows.some(r=>r.length!==header.length))throw Error('Column counts differ. Check the CSV before retrying.')
+ const duplicate=rows.length-new Set(rows.map(r=>JSON.stringify(r))).size
+ const evidence=header.map((title,i)=>{
+  const values=rows.map(r=>r[i]).filter(Boolean)
+  const nums=values.filter(v=>/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v)&&Number.isFinite(Number(v))).map(Number)
+  let quote=(rows.length-values.length)+' missing · '+new Set(values).size+' distinct'
+  if(nums.length&&nums.length===values.length){
+   const sum=nums.reduce((a,b)=>a+b,0)
+   if(!Number.isFinite(sum))throw Error('Numeric total exceeds the supported range.')
+   quote+=' · sum '+sum.toLocaleString('en-US',{maximumFractionDigits:6})+' · mean '+(sum/nums.length).toLocaleString('en-US',{maximumFractionDigits:6})+' · range '+Math.min(...nums)+' to '+Math.max(...nums)
+  }else if(nums.length)quote+=' · mixed values, no total'
+  return {title,quote}
+ })
+ return {status:sep===','?'Verified':'Recovered',summary:rows.length+' rows · '+header.length+' columns · '+duplicate+' duplicate rows',
+  trace:[sep===','?'Comma delimiter verified':'Detected alternate delimiter · '+(sep===';'?'semicolon':'tab'),'Validated row widths and column names','Computed summaries without changing the input'],evidence}
+}
+function retrieve(text,q){
+ const words=s=>(s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>w.length>1&&!('the is how what when which are for does this and of in to'.split(' ').includes(w)))
+ const query=[...new Set(words(q))]
+ if(!query.length)throw Error('Ask a more specific question.')
+ const parts=text.split(/\n+|(?<=[.!?])\s+/).flatMap(v=>v.trim().match(/[\s\S]{1,550}/g)||[]).filter(Boolean)
+ if(parts.length>6000)throw Error('Use a shorter document (up to 6,000 passages).')
+ const docs=parts.map(p=>new Set(words(p)))
+ const weights=query.map(w=>Math.log((parts.length+1)/(1+docs.filter(d=>d.has(w)).length))+1)
+ const top=docs.map((d,i)=>{
+  const matched=query.filter(w=>d.has(w)).length
+  const score=query.reduce((a,w,k)=>a+(d.has(w)?weights[k]:0),0)/Math.sqrt(5+d.size)
+  return {i,score,matched}
+ }).filter(r=>r.matched>=Math.min(2,query.length)).sort((a,b)=>b.score-a.score).slice(0,3)
+ if(!top.length)throw Error('Insufficient matching evidence. Try terms from the document.')
+ return {status:'Verified',summary:'Closest source passage · '+(top[0].i+1),trace:[parts.length+' passages indexed','Ranked by weighted keyword overlap','Checked exact source text'],evidence:top.map(r=>({title:'Passage '+(r.i+1),quote:parts[r.i]}))}
+}
+function repaint(){
+ for(const [id,t] of Object.entries(tasks)){
+  const b=$(id+'Card'),pct=t.runs.length?Math.round(100*t.runs.filter(s=>s!=='Review').length/t.runs.length)+'%':'—'
+  b.setAttribute('aria-pressed',String(id===active))
+  b.querySelector('span').textContent=t.phase+' · Health '+pct
+  b.querySelector('aside').replaceChildren(...t.runs.map(v=>{
+   const dot=document.createElement('i');dot.title=v
+   dot.style.background=({Review:'#ffba73',Recovered:'#5ce1ba',Verified:'#6da9ff'})[v]
+   return dot
+  }))
+ }
+ const t=tasks[active],r=t.result
+ $('taskRun').disabled=t.busy
+ for(const id of ['taskFile','taskQuery','taskText','example'])$(id).disabled=t.busy
+ $('taskPhase').textContent=t.phase
+ $('taskSummary').textContent=r?.summary|| (t.busy?'Running checks…':'Ready for input')
+ $('taskTrace').replaceChildren(...t.lines.map(v=>{const li=document.createElement('li');li.textContent=v;return li}))
+ $('taskGuide').textContent=r?.guidance||''
+ $('evidence').replaceChildren(...(r?.evidence||[]).map((e,i)=>{
+  const a=document.createElement('article'),title=document.createElement(e.url?'a':'b'),body=document.createElement('p')
+  title.textContent='['+(i+1)+'] '+e.title
+  if(e.url){title.href=e.url;title.target='_blank';title.rel='noopener noreferrer'}
+  body.textContent=e.quote===e.title?'Title only · no abstract available':e.quote
+  a.append(title,body);return a
+ }))
+ $('draft').textContent=t.draft||'Optional SmolLM2 · about 205 MB on first use. Accepts only exact excerpts. Check the source for context.'
+ $('generate').disabled=!r||!!worker
+ $('saveReport').disabled=!r
+ $('activity').replaceChildren(...logs.slice(0,20).map(s=>{const line=document.createElement('div');line.textContent=s;return line}))
+}
+function select(id){
+ active=id
+ const [title,label,,,help]=specs[id],t=tasks[id]
+ $('taskTitle').textContent=title
+ $('taskInfo').textContent=help
+ $('queryBox').hidden=!label
+ $('queryLabel').textContent=label
+ $('taskQuery').value=t.q
+ $('textBox').hidden=$('fileBox').hidden=!['document','analysis'].includes(id)
+ $('taskFile').accept=id==='analysis'?'.csv':'.txt,.md'
+ $('taskFile').value=''
+ $('taskText').value=t.text
+ $('taskError').textContent=''
+ repaint()
+}
+for(const id of Object.keys(tasks)){
+ const b=document.createElement('button')
+ b.id=id+'Card';b.textContent=specs[id][0]
+ b.append(document.createElement('span'),document.createElement('aside'))
+ b.onclick=()=>select(id);$('agentsGrid').append(b)
+}
+$('taskQuery').oninput=e=>tasks[active].q=e.target.value
+$('taskText').oninput=e=>tasks[active].text=e.target.value
+$('taskFile').onchange=async e=>{
+ const id=active,t=tasks[id],file=e.target.files[0]
+ if(!file)return
+ t.busy=true;repaint()
+ t.text='';$('taskText').value='';$('taskError').textContent=''
+ try{
+  if(file.size>1000000)throw Error('Maximum size is 1 MB.')
+  const value=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
+  if(value.includes('\0'))throw Error()
+  if(tasks[id]===t){t.text=value;if(active===id)$('taskText').value=t.text}
+ }catch{if(active===id)$('taskError').textContent='Choose a UTF-8 text file under 1 MB.'}
+ finally{t.busy=false;repaint()}
+}
+$('example').onclick=()=>{tasks[active].text=specs[active][3];tasks[active].q=specs[active][2];select(active)}
+$('taskForm').onsubmit=async e=>{
+ e.preventDefault()
+ const id=active,t=tasks[id],q=t.q.trim(),start=performance.now()
+ if(t.busy)return
+ t.busy=true;t.phase='Running';t.result=null;t.draft='';t.lines=['Started '+specs[id][0]]
+ $('taskError').textContent='';repaint()
+ let r
+ try{
+  if(id!=='analysis'&&!q)throw Error('Enter a question or identifier.')
+  if(id==='analysis')r=analyze(t.text)
+  else if(id==='document')r=retrieve(t.text,q)
+  else{
+   const endpoint=location.hostname.endsWith('.hf.space')?'https://agentmedic-ai.onrender.com/agents':'/agents'
+   const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:id,query:q}),signal:AbortSignal.timeout(65000)})
+   if(!res.ok)throw Error(res.status===422?'Check the topic or package format.':res.status===429?'Rate limit reached. Wait before retrying.':'Service unavailable. Try again later.')
+   r=await res.json()
+   r.summary=r.evidence.length?(id==='api'?r.evidence[0].title:r.evidence.length+' research sources · '+r.provider):'No verified result'
+   if(id==='research'&&r.evidence.length){
+    const lead=r.evidence.find(e=>e.quote!==e.title)
+    if(lead)r.summary+=' · '+lead.quote
+   }
+  }
+ }catch(err){
+  r={status:'Review',summary:'Stopped for review',trace:[err.name==='TimeoutError'?'Time limit reached':err.message],evidence:[],guidance:'Check the input and provider before trying again.'}
+ }
+ if(tasks[id]!==t)return
+ r.task=q||specs[id][0];r.finishedAt=new Date().toISOString();t.phase=r.status;t.result=r;t.busy=false
+ t.lines.push(...r.trace)
+ t.runs.push(r.status);t.runs=t.runs.slice(-20)
+ r.ms=Math.round(performance.now()-start)
+ logs.unshift(new Date().toLocaleTimeString()+' · '+specs[id][0]+' · '+r.status+' · '+r.ms+' ms')
+ logs=logs.slice(0,20)
+ recordEvent('Studio',specs[id][0],r.status,r.ms)
+ repaint()
+}
+$('saveReport').onclick=()=>{
+ const t=tasks[active]
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({agent:active,...t.result,report:t.draft},null,2)],{type:'application/json'}))
+ a.download='agentmedic-'+active+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+$('generate').onclick=()=>{
+ const t=tasks[active],r=t.result
+ if(!r||worker)return
+ const sources=r.evidence.length?r.evidence.slice(0,3).map(e=>e.quote):[r.guidance||r.summary]
+ const finish=msg=>{
+  clearTimeout(deadline);worker?.terminate();worker=null
+  if(t.result===r)t.draft=msg
+  repaint()
+ }
+ try{
+  const url=URL.createObjectURL(new Blob(['('+window.agentModel.toString()+')()'],{type:'text/javascript'}))
+  const current=worker=new Worker(url,{type:'module'})
+  URL.revokeObjectURL(url)
+  t.draft='Generating on this device…';repaint()
+  deadline=setTimeout(()=>finish('Model timed out. See verified evidence above.'),150000)
+  current.onerror=()=>{if(worker===current)finish('Model unavailable. Evidence retained.')}
+  current.onmessage=({data})=>{
+   if(current!==worker||'progress' in data)return
+   if(data.error)return finish('Model unavailable. Evidence retained.')
+   const answer=data.answer?.trim().replace(/^["“]|["”]$/g,'')
+   const index=sources.findIndex(s=>s===answer)
+   finish(index>=0?'AI-selected excerpt ['+(index+1)+'] · '+answer:'Unverified draft discarded. Source fallback · '+sources[0])
+  }
+  current.postMessage({prompt:'Copy exactly one complete passage relevant to this task. Do not add words. Task: '+r.task+'\nPassages:\n'+sources.join('\n')})
+ }catch{finish('Local AI unavailable. Evidence retained.')}
+}
+$('forget').onclick=()=>{
+ if(!confirm('Clear all studio inputs, evidence and activity in this tab? Analytics counts are separate.'))return
+ clearTimeout(deadline);worker?.terminate();worker=null
+ for(const [id,s] of Object.entries(specs))tasks[id]={q:s[2],text:s[3],runs:[],lines:[],phase:'Ready'}
+ logs=[];select(active)
+}
+select('research')
+})()
+</script>

@@ -87,4 +87,22 @@ with sync_playwright() as p:
     assert page.is_disabled("#fit")
     assert page.evaluate("document.body.scrollWidth <= 390")
     assert not errors, errors
+    page.click("#studioTab")
+    assert page.evaluate("document.body.scrollWidth <= 390")
+    page.click("#analysisCard")
+    page.fill("#taskText",'City;Orders\n"Jaipur; RJ";10\nMumbai;12')
+    page.click("#taskRun")
+    assert "sum 22" in page.inner_text("#evidence")
+    assert page.inner_text("#taskPhase")=="Recovered"
+    page.fill("#taskText","city,count\nJaipur,17,1")
+    page.click("#taskRun")
+    assert page.inner_text("#taskPhase")=="Review"
+    page.click("#documentCard")
+    page.click("#taskRun")
+    assert "30 days" in page.inner_text("#evidence")
+    page.fill("#taskQuery","When did Napoleon visit?")
+    page.click("#taskRun")
+    assert page.inner_text("#taskPhase")=="Review"
+    assert "Health 50%" in page.inner_text("#documentCard")
+    assert not errors, errors
     browser.close()

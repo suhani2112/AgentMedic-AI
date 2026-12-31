@@ -23,3 +23,17 @@ Start with a verified read. Inject the wrong package, then show the independent 
 **What does the LLM control?** The optional browser model selects a sentence from retrieved guidance. The app verifies it against the retrieved text. Policy code decides whether to retry.
 
 **What would you change for production?** Add authenticated tenants, durable trace storage, evaluation on labeled operational data, observability for provider drift and limits per user.
+
+## Agent Studio questions
+
+**How does retrieval work?** The document tool splits local text into numbered passages, scores query overlap with inverse document frequency weighting and returns up to three matches. The optional local generator receives those snippets. A source check discards unsupported generated text. There is no embedding-based semantic search.
+
+**Why use a graph?** A read node validates external results. A conditional edge routes transient failures to a bounded repair node. A final node records the outcome, including partial information that requires human review.
+
+**Do the four agents collaborate?** They run independently with shared monitoring. Research and API checks use a server graph. CSV and document tools run locally. This design avoids sending user files to public providers.
+
+**What is the health score?** Verified and recovered runs divided by total observed runs in a rolling window of 20 per card. A high score can include frequent retries, so I inspect the individual outcomes too.
+
+**How do you test a model with no failure examples?** I do not report real-world classifier accuracy from a single-class batch. The real timing benchmark uses a time-ordered split. I test incident handling separately with controlled failures.
+
+**What privacy boundaries apply?** Public research terms and Python package names leave the browser. Files stay local. The session log contains status and timing. Downloaded reports include evidence, so they should be checked before sharing.

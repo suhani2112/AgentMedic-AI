@@ -23,7 +23,7 @@ requests_window = deque()
 
 @app.middleware("http")
 async def capacity(request, call_next):
-    if PUBLIC and request.url.path.startswith(("/packages/", "/runs", "/predict")):
+    if PUBLIC and request.url.path.startswith(("/packages/", "/runs", "/predict", "/agents")):
         now = time.monotonic()
         while requests_window and now - requests_window[0] >= 60:
             requests_window.popleft()
@@ -111,3 +111,16 @@ def package(name: str):
     except (httpx.HTTPError, ValueError, ConnectionError, TimeoutError) as exc:
         raise HTTPException(502, "Unable to verify metadata. Review the source.") from exc
     return {"result": data, "execution": events[0], "prior_risk": scores[0], "training": "synthetic"}
+
+from agents import Job, execute
+from fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(CORSMiddleware, allow_origins=["https://suhani2112-agentmedic-ai.static.hf.space"],
+                   allow_methods=["POST"], allow_headers=["Content-Type"])
+
+
+@app.post("/agents")
+def agents(job: Job):
+    import httpx
+    with httpx.Client(headers={"User-Agent":"AgentMedicAI/1.0 (https://github.com/suhani2112/AgentMedic-AI)"}) as client:
+        return execute(job,client)

@@ -1,7 +1,7 @@
 <div id="stats" hidden>
 <small>OBSERVABILITY</small><h1>Run analytics</h1>
 <p>Compare live checks and controlled tests. Response time includes network and processing time.</p>
-<nav class="tools"><label>Source<select id="scope"><option value="">All sources</option><option>Python</option><option>Browser</option><option>Fault test</option><option>Inventory</option><option>Replay</option></select></label>
+<nav class="tools"><label>Source<select id="scope"><option value="">All sources</option><option>Python</option><option>Browser</option><option>Fault test</option><option>Inventory</option><option>Replay</option><option>Studio</option></select></label>
 <label><input type="checkbox" id="keep"> Save on this device</label>
 <button id="erase">Clear history</button></nav>
 <p id="storageHint">Last 200 events in memory. Saving retains names and results on this browser.</p>
@@ -87,7 +87,7 @@ const recordEvent=(()=>{
  draw()
  return(source,name,result,ms,attempts=null,fault=null)=>{
   const status=({verified:'Verified',healthy:'Verified',recovered:'Recovered'})[result.toLowerCase()]||'Review'
-  window.dispatchEvent(new CustomEvent("agent-run",{detail:{source,name,status,ms,attempts,fault}}))
+  if(source!=='Studio')window.dispatchEvent(new CustomEvent("agent-run",{detail:{source,name,status,ms,attempts,fault}}))
   entries.unshift({source,name,status,ms,at:new Date().toISOString()})
   entries.splice(200)
   if(get('keep').checked)persist()

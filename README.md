@@ -1,14 +1,25 @@
----
-title: AgentMedic AI
-emoji: 🩺
-colorFrom: indigo
-colorTo: green
-sdk: docker
-app_port: 7860
----
 # AgentMedic-AI
 
 [Open the unified dashboard](https://agentmedic-ai.onrender.com/) · [API reference](https://agentmedic-ai.onrender.com/docs) · [CI and deployment](https://github.com/suhani2112/AgentMedic-AI/actions)
+
+AgentMedic monitors tool calls, validates results and records when a recovery succeeds or requires human review. The free dashboard supports a real Python API, local document processing and controlled failure demonstrations.
+
+[Interview guide](INTERVIEW.md) · [Resume, demo script and launch post](PLACEMENT.md)
+
+## Agent studio
+
+Open **Agent studio** and run any card. Start a second card while the first is waiting. Health shows verified and recovered runs divided by the last 20 runs for that card. This is a session metric, not service uptime.
+
+| Agent | Input and execution | Verification and limits |
+|---|---|---|
+| Research | Public topic → LangGraph → OpenAlex or Crossref | DOI format and title checks, up to three sources and extractive summaries. No full-paper fact checking. |
+| Data analysis | Local UTF-8 CSV, up to 1 MB, 100 columns, 10,000 rows | Handles quoted delimiters, tabs and semicolons. Reports blanks, duplicates, numeric ranges and totals. Rejects inconsistent row widths. |
+| Document Q&A | Local TXT or Markdown up to 1 MB | Retrieves weighted keyword matches and quotes passages. Low overlap triggers review. Matching text can still be irrelevant. |
+| API check | Public Python package name → PyPI | Validates name and version. A release index without a verified current version remains in review. |
+
+Research and API inputs go to the Render service and public providers. Studio file contents remain in browser memory. Downloaded reports can contain excerpts. Review before sharing. The optional local SmolLM2 model selects an evidence quote. If the generated text is unsupported, a deterministic source excerpt replaces it. This guards against unsupported output, not every kind of hallucination. The first model download is about 205 MB.
+
+The server permits at most two reads. The second action is ranked by recent outcomes per task, fault and provider in process memory. Results reset when the service restarts. Permission and quota errors stop immediately. Studio analytics excludes file names, contents and queries. Cloud history and personal training exclude studio events.
 
 ## Two-minute demo
 
@@ -24,6 +35,15 @@ The free Render server may need time to wake up. [Browser edition](https://suhan
 ```mermaid
 flowchart TD
     UI[Unified dashboard] --> API[FastAPI]
+    API --> G2[LangGraph research and API checks]
+    G2 --> T[Read and validate]
+    T -->|Recoverable first failure| B2[Rank allowed repairs]
+    B2 --> T
+    T -->|Resolved or stop| H[Evidence and status]
+    UI --> Local[Local CSV and document tools]
+    Local --> E[Source excerpts]
+    H --> E
+    E --> AI[Optional on-device AI]
     API --> M[Python monitor]
     M --> N[npm or jsDelivr]
     API --> G[LangGraph recovery lab]
