@@ -1,0 +1,36 @@
+<section id="inspect" style="margin:24px 0">
+<small>LIVE · LOCAL TO THIS TAB</small>
+<h2>Check a tool response</h2>
+<p>Paste inventory JSON for the selected product. Check the exact SKU and stock against the demo catalog. Inputs stay in this tab. Use sample data only.</p>
+<label>Tool output<textarea id="payload" maxlength="8000" rows="3" style="display:block;width:100%;background:#0b1625;color:#fff;padding:14px;border:1px solid #354760;border-radius:10px">{"data":{"sku":" ax7 ","stock":"18"}}</textarea></label>
+<button type="button" id="check">Validate & repair →</button>
+<ol id="steps" aria-live="polite"></ol>
+<output id="decision"></output>
+<script>
+document.getElementById('check').onclick=()=>{
+ const get=id=>document.getElementById(id)
+ const trace=get('steps')
+ trace.replaceChildren()
+ function log(t){const item=document.createElement('li');item.textContent=t;trace.append(item)}
+ const verdict=get('decision')
+ const stop=why=>{verdict.textContent='Human review · '+why}
+ let row
+ try{row=JSON.parse(get('payload').value)}catch{return stop('Malformed JSON')}
+ const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+ if(record(row)&&Object.keys(row).length===1&&record(row.data)){
+   row=row.data;log('Removed the data wrapper')
+ }
+ if(!record(row)||Object.keys(row).sort().join()!=='sku,stock'||typeof row.sku!=='string')
+   return stop('Expected exactly sku and stock')
+ const sku=row.sku.trim().toUpperCase()
+ if(sku!==row.sku)log('Normalized SKU whitespace and case')
+ let stock=row.stock
+ if(typeof stock==='string'&&/^(0|[1-9][0-9]*)$/.test(stock)){
+  stock=Number(stock);log('Converted integer text to a number')
+ }
+ if(!Number.isSafeInteger(stock)||stock<0)return stop('Stock must be a nonnegative integer')
+ if(sku!==get('sku').value||stock!==({AX7:18,KR2:31})[sku])return stop('Catalog mismatch. No values overwritten.')
+ verdict.textContent=(trace.children.length?'Recovered':'Verified')+' · '+JSON.stringify({sku,stock})
+}
+</script>
+</section>

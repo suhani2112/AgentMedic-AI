@@ -3,3 +3,4 @@ runs.db*
 .env
 __pycache__/
 site/
+telemetry.db*

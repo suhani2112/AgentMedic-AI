@@ -50,6 +50,7 @@ html = html.replace("Inject a fault into an inventory agent and inspect each rec
 html = html.replace("Shared demo history", "This tab only").replace("Run simulation →", "Score & replay →")
 html = html.replace("<script>", "<script>" + script).replace(" const runs=await (await fetch('/runs')).json()", "")
 html = html[:html.index(" const r=await fetch")] + " replay(data)\n" + html[html.index(" await refresh()"):]
+html = html.replace("</main>", "</main>" + Path("inspect.html").read_text())
 assert "fetch(" not in html
 (out / "index.html").write_text(html)
 (out / "README.md").write_text("""---

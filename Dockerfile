@@ -4,7 +4,7 @@ RUN useradd -m -u 1000 lab
 WORKDIR /home/lab
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py engine.py model.py index.html ./
+COPY monitor.py app.py engine.py model.py index.html ./
 USER lab
 EXPOSE 7860
 CMD ["sh","-c","exec uvicorn app:app --host 0.0.0.0 --port ${PORT:-7860}"]
