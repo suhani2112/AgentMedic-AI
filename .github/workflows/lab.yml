@@ -23,9 +23,9 @@ jobs:
           done
           docker logs lab
           exit 1
-      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (vars.HF_SPACE != '' || github.event_name == 'workflow_dispatch')
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'suhani2112/AgentMedic-AI'
         env:
-          HF_SPACE: ${{ vars.HF_SPACE || 'suhani2112/AgentMedic-AI' }}
+          HF_SPACE: suhani2112/AgentMedic-AI
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           if [ -z "$HF_TOKEN" ]; then
