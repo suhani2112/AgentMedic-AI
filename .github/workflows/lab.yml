@@ -16,8 +16,13 @@ jobs:
       - run: python -m unittest -v
       - run: docker build -t agentmedic .
       - run: |
-          docker run -d -p 127.0.0.1:7860:7860 agentmedic
-          curl --retry 12 --retry-connrefused --retry-delay 2 -fsS http://localhost:7860/health
+          docker run --name lab -d -p 127.0.0.1:7860:7860 agentmedic
+          for i in {1..30}; do
+            if curl -fsS --max-time 3 http://localhost:7860/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs lab
+          exit 1
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.HF_SPACE != ''
         env:
           HF_SPACE: ${{ vars.HF_SPACE }}
