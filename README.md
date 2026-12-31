@@ -6,6 +6,14 @@ AgentMedic monitors tool calls, validates results and records when a recovery su
 
 [Interview guide](INTERVIEW.md) · [Resume, demo script and launch post](PLACEMENT.md)
 
+[Python SDK quickstart](SDK.md) · [Engineering study](STUDY.md)
+
+## Try a collaborative workflow
+
+Open **Agent studio → Data analysis**. Enable **Send results to Document Q&A**, keep the example question and run. The CSV agent computes summaries. The document agent receives the evidence, searches for the requested measure and checks its quote. Inspect the trace or use **Print / Save as PDF**. The same handoff is available for research and package metadata. A handoff uses the previous agent’s result. It never sends a follow-up to an external provider.
+
+For paraphrases, use **Document Q&A → Semantic**. The optional MiniLM download is about 45 MB with its runtime. The index uses exact cosine ranking over up to 120 passages. The storage checkbox saves the most recent text and vectors in this browser. **Delete saved document** removes that saved copy. Clear studio separately to remove open inputs. Devices shared with others should leave storage off.
+
 ## Agent studio
 
 Open **Agent studio** and run any card. Start a second card while the first is waiting. Health shows verified and recovered runs divided by the last 20 runs for that card. This is a session metric, not service uptime.
@@ -13,11 +21,11 @@ Open **Agent studio** and run any card. Start a second card while the first is w
 | Agent | Input and execution | Verification and limits |
 |---|---|---|
 | Research | Public topic → LangGraph → OpenAlex or Crossref | DOI format and title checks, up to three sources and extractive summaries. No full-paper fact checking. |
-| Data analysis | Local UTF-8 CSV, up to 1 MB, 100 columns, 10,000 rows | Handles quoted delimiters, tabs and semicolons. Reports blanks, duplicates, numeric ranges and totals. Rejects inconsistent row widths. |
-| Document Q&A | Local TXT or Markdown up to 1 MB | Retrieves weighted keyword matches and quotes passages. Low overlap triggers review. Matching text can still be irrelevant. |
+| Data analysis | Local UTF-8 CSV, up to 5 MB, 100 columns, 10,000 rows | Handles quoted delimiters, tabs and semicolons. Reports blanks, duplicates, numeric ranges and totals. Rejects inconsistent row widths. |
+| Document Q&A | Local TXT, Markdown, CSV, text PDF or DOCX up to 5 MB | Retrieves keyword or MiniLM matches and quotes passages. Low overlap triggers review. Matching text can still be irrelevant. |
 | API check | Public Python package name → PyPI | Validates name and version. A release index without a verified current version remains in review. |
 
-Research and API inputs go to the Render service and public providers. Studio file contents remain in browser memory. Downloaded reports can contain excerpts. Review before sharing. The optional local SmolLM2 model selects an evidence quote. If the generated text is unsupported, a deterministic source excerpt replaces it. This guards against unsupported output, not every kind of hallucination. The first model download is about 205 MB.
+Research and API inputs go to the Render service and public providers. Studio files are processed locally. Optional browser storage keeps one document across sessions. Files are limited to one million extracted characters and PDFs to 80 pages. No OCR. Downloaded reports can contain excerpts. Review before sharing. The optional local SmolLM2 or larger Qwen2.5 model (roughly 800 MB) selects an evidence quote. If the generated text is unsupported, a deterministic source excerpt replaces it. This guards against unsupported output, not every kind of hallucination. The first model download is about 205 MB.
 
 The server permits at most two reads. The second action is ranked by recent outcomes per task, fault and provider in process memory. Results reset when the service restarts. Permission and quota errors stop immediately. Studio analytics excludes file names, contents and queries. Cloud history and personal training exclude studio events.
 
@@ -42,6 +50,8 @@ flowchart TD
     T -->|Resolved or stop| H[Evidence and status]
     UI --> Local[Local CSV and document tools]
     Local --> E[Source excerpts]
+    E --> QA[Optional document follow-up]
+    QA --> VQ[Check quote against upstream evidence]
     H --> E
     E --> AI[Optional on-device AI]
     API --> M[Python monitor]

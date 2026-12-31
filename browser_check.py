@@ -105,4 +105,20 @@ with sync_playwright() as p:
     assert page.inner_text("#taskPhase")=="Review"
     assert "Health 50%" in page.inner_text("#documentCard")
     assert not errors, errors
+    page.click('#analysisCard')
+    page.click('#example')
+    page.check('#chain')
+    page.click('#taskRun')
+    assert 'verified against upstream' in page.inner_text('#taskTrace')
+    assert 'Revenue' in page.inner_text('#taskSummary')
+    page.click('#themeToggle')
+    assert page.locator('html').get_attribute('data-theme')=='light'
+    page.click('#sdkBox summary')
+    page.set_input_files('#sdkFile',dict(name='runs.json',mimeType='application/json',
+        buffer=json.dumps(dict(schema='agentmedic.v1',runs=[dict(agent='example',latency_ms=120,outcome='recovered')])).encode()))
+    page.wait_for_selector('#sdkResult p')
+    assert '1 recovered' in page.inner_text('#sdkResult')
+    assert page.evaluate('document.body.scrollWidth <= 390')
+    assert len(page.pdf())>1000
+    assert not errors, errors
     browser.close()

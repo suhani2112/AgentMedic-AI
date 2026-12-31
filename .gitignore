@@ -4,3 +4,7 @@ runs.db*
 __pycache__/
 site/
 telemetry.db*
+
+*.egg-info/
+build/
+dist/

@@ -36,3 +36,7 @@ Demo https://agentmedic-ai.onrender.com/
 Code https://github.com/suhani2112/AgentMedic-AI
 
 #AIEngineering #LangGraph #Python #MachineLearning
+
+## Optional SDK-focused resume bullet
+
+- Packaged a sync/async Python monitoring SDK with local SQLite telemetry, opt-in bounded retries and a dashboard importer. Added browser-side MiniLM retrieval and source validation for document and cross-agent workflows.

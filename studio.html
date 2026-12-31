@@ -7,9 +7,18 @@
 <form id="taskForm">
 <h2 id="taskTitle"></h2>
 <p id="taskInfo"></p>
-<label id="fileBox">Local file · UTF-8 · max 1 MB<input id="taskFile" type="file"></label>
+<label id="fileBox">Local file · max 5 MB<input id="taskFile" type="file"></label>
 <label id="textBox">Or paste text<textarea rows="6" id="taskText" maxlength="1000000"></textarea></label>
 <label id="queryBox"><span id="queryLabel"></span><input id="taskQuery" maxlength="120"></label>
+<div id="sourceOptions" hidden>
+<label>Passage retrieval<select id="retrieval"><option value="keywords">Keywords · offline</option><option value="semantic">Semantic · MiniLM</option></select></label>
+<p>Semantic mode downloads about 45 MB once. English text works best. Up to 120 passages.</p>
+<label><input type="checkbox" id="remember"> Store latest semantic document and vectors on this device</label>
+<button type="button" class="secondary" id="recall">Load saved document</button>
+<button type="button" class="secondary" id="wipe">Delete saved document</button>
+</div>
+<label id="chainLabel"><input type="checkbox" id="chain"> Send results to Document Q&amp;A</label>
+<label id="followLabel" hidden>Follow-up question (local)<input id="follow" maxlength="160"><select id="chainMode" aria-label="Handoff retrieval"><option value="keywords">Keyword handoff</option><option value="semantic">Semantic handoff · ~45 MB</option></select></label>
 <button id="taskRun">Run agent →</button>
 <button type="button" class="secondary" id="example">Restore example</button>
 <output id="taskError"></output>
@@ -20,11 +29,13 @@
 <div id="evidence"></div>
 <ol id="taskTrace"></ol>
 <p id="taskGuide"></p>
+<label>On-device language model<select id="modelPick"><option value="small">SmolLM2 · 135M</option><option value="large">Qwen2.5 · 0.5B · larger download</option></select></label>
 <button class="secondary" id="generate" disabled>Generate local report</button>
 <p id="draft">Optional local AI · about 205 MB on first use. Only exact source excerpts are accepted.</p>
 <button class="secondary" id="saveReport" disabled>Download report ↓</button>
-</section>
+<button type="button" class="secondary" id="printReport" disabled>Print / Save as PDF</button></section>
 </main>
+<!--WORKSPACE-->
 <section id="fleet">
 <nav><h2>Activity log</h2><button id="forget">Clear studio</button></nav>
 <p>Health is the share of the last 20 runs that returned a verified or recovered result. Dots show verified (blue), recovered (green) and review (orange) outcomes. Analytics only receives agent type, status and timing.</p>
@@ -58,7 +69,7 @@ const $=id=>document.getElementById(id)
 const specs={
  research:['Research','Public research topic','agent reliability','', 'Search scholarly metadata via OpenAlex or Crossref. Use public topics only. Results are excerpts, not independent fact checks.'],
  analysis:['Data analysis','','','City,Orders,Revenue\nJaipur,8,1200\nMumbai,12,2300\nJaipur,6,910','Analyze a CSV locally. Check missing values, duplicates and numeric summaries.'],
- document:['Document Q&A','Question','How long is the return window?','The return window is 30 days after delivery.\nOrders are dispatched within two working days.\nRefunds go to the original payment method.','Search a TXT or Markdown file locally. Answers quote the strongest matching passages.'],
+ document:['Document Q&A','Question','How long is the return window?','The return window is 30 days after delivery.\nOrders are dispatched within two working days.\nRefunds go to the original payment method.','Search PDF, DOCX, TXT, CSV or Markdown locally. Scanned images need OCR first. Answers quote the strongest matching passages.'],
  api:['API check','Public PyPI package','requests','','Validate public Python package metadata. No code is installed or executed.']
 }
 const tasks=Object.fromEntries(Object.entries(specs).map(([id,s])=>[id,{q:s[2],text:s[3],runs:[],phase:'Ready',lines:[],busy:false}]))
@@ -150,9 +161,9 @@ function repaint(){
   body.textContent=e.quote===e.title?'Title only · no abstract available':e.quote
   a.append(title,body);return a
  }))
- $('draft').textContent=t.draft||'Optional SmolLM2 · about 205 MB on first use. Accepts only exact excerpts. Check the source for context.'
+ $('draft').textContent=t.draft||'Optional local download · SmolLM2 about 205 MB, Qwen up to 1 GB. Only exact excerpts are accepted.'
  $('generate').disabled=!r||!!worker
- $('saveReport').disabled=!r
+ $('saveReport').disabled=$('printReport').disabled=!r
  $('activity').replaceChildren(...logs.slice(0,20).map(s=>{const line=document.createElement('div');line.textContent=s;return line}))
 }
 function select(id){
@@ -164,7 +175,12 @@ function select(id){
  $('queryLabel').textContent=label
  $('taskQuery').value=t.q
  $('textBox').hidden=$('fileBox').hidden=!['document','analysis'].includes(id)
- $('taskFile').accept=id==='analysis'?'.csv':'.txt,.md'
+ $('taskFile').accept=id==='analysis'?'.csv':'.txt,.md,.pdf,.docx,.csv'
+ $('sourceOptions').hidden=id!=='document'
+ $('chainLabel').hidden=id==='document'
+ $('chain').checked=false
+ $('followLabel').hidden=true
+ $('follow').value={analysis:'What is the mean Revenue?',api:'requests',research:'agent reliability'}[id]||''
  $('taskFile').value=''
  $('taskText').value=t.text
  $('taskError').textContent=''
@@ -184,25 +200,54 @@ $('taskFile').onchange=async e=>{
  t.busy=true;repaint()
  t.text='';$('taskText').value='';$('taskError').textContent=''
  try{
-  if(file.size>1000000)throw Error('Maximum size is 1 MB.')
-  const value=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
-  if(value.includes('\0'))throw Error()
+  if(id==='analysis'&&!/\.csv$/i.test(file.name))throw Error('Select a CSV file.')
+  const value=await workstation.extract(file)
   if(tasks[id]===t){t.text=value;if(active===id)$('taskText').value=t.text}
- }catch{if(active===id)$('taskError').textContent='Choose a UTF-8 text file under 1 MB.'}
+ }catch(err){if(active===id)$('taskError').textContent=err.message||'Could not read the file.'}
  finally{t.busy=false;repaint()}
 }
+$('chain').onchange=()=>$('followLabel').hidden=!$('chain').checked
+$('recall').onclick=async()=>{
+ try{
+  const row=await workstation.memory('read')
+  if(!row)throw Error()
+  tasks.document.text=row.text
+  select('document')
+  $('retrieval').value='semantic'
+  $('remember').checked=true
+ }catch{$('taskError').textContent='No saved document available.'}
+}
+$('wipe').onclick=async()=>{
+ try{await workstation.memory('delete');$('remember').checked=false;$('taskError').textContent='Saved copy deleted. Clear studio to clear the open text.'}
+ catch{$('taskError').textContent='Storage unavailable.'}
+}
+$('printReport').onclick=()=>window.print()
 $('example').onclick=()=>{tasks[active].text=specs[active][3];tasks[active].q=specs[active][2];select(active)}
 $('taskForm').onsubmit=async e=>{
  e.preventDefault()
  const id=active,t=tasks[id],q=t.q.trim(),start=performance.now()
+ const handoff=id!=='document'&&$('chain').checked
+ const follow=$('follow').value.trim()
+ const semantic=(id==='document'?$('retrieval'):$('chainMode')).value==='semantic',save=$('remember').checked
  if(t.busy)return
+ if(handoff&&(!follow||tasks.document.busy)){$('taskError').textContent='Enter a follow-up and wait for Document Q&A to be ready.';return}
  t.busy=true;t.phase='Running';t.result=null;t.draft='';t.lines=['Started '+specs[id][0]]
  $('taskError').textContent='';repaint()
  let r
  try{
   if(id!=='analysis'&&!q)throw Error('Enter a question or identifier.')
   if(id==='analysis')r=analyze(t.text)
-  else if(id==='document')r=retrieve(t.text,q)
+  else if(id==='document'){
+   if(!semantic)r=retrieve(t.text,q)
+   else{
+    t.lines.push('Encoding passages on this device…');repaint()
+    try{r=await workstation.semantic(t.text,q,save)}
+    catch(err){
+     if(err.message!=='Embedding model unavailable')throw err
+     r=retrieve(t.text,q);r.status='Recovered';r.trace.unshift('Embedding model unavailable · keyword fallback')
+    }
+   }
+  }
   else{
    const endpoint=location.hostname.endsWith('.hf.space')?'https://agentmedic-ai.onrender.com/agents':'/agents'
    const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:id,query:q}),signal:AbortSignal.timeout(65000)})
@@ -218,6 +263,33 @@ $('taskForm').onsubmit=async e=>{
   r={status:'Review',summary:'Stopped for review',trace:[err.name==='TimeoutError'?'Time limit reached':err.message],evidence:[],guidance:'Check the input and provider before trying again.'}
  }
  if(tasks[id]!==t)return
+ if(handoff&&r.status!=='Review'&&r.evidence.length){
+  const doc=tasks.document
+  const corpus=r.evidence.map(e=>e.title+' — '+e.quote).join('\n')
+  if(doc.busy){r.trace.push('Document agent busy · handoff skipped');r.status='Review'}
+  else{
+   doc.busy=true;doc.phase='Running';doc.lines=['Received evidence from '+specs[id][0]];doc.result=null;doc.draft=''
+   t.lines.push('Forwarding evidence to Document Q&A');repaint()
+   const then=performance.now()
+   let answer
+   try{
+    answer=semantic?await workstation.semantic(corpus,follow,false):retrieve(corpus,follow)
+    if(!answer.evidence.every(e=>corpus.includes(e.quote)))throw Error('Quote mismatch')
+    r.trace.push('Document Q&A · verified against upstream evidence')
+    r.summary=answer.evidence[0].quote
+   }catch(err){
+    answer={status:'Review',summary:'No supported follow-up answer',trace:[err.message],evidence:[]}
+    r.status='Review';r.trace.push('Document Q&A · '+err.message)
+   }
+   if(tasks[id]!==t)return
+   answer.task=follow;answer.ms=Math.round(performance.now()-then);answer.finishedAt=new Date().toISOString()
+   doc.busy=false;doc.phase=answer.status;doc.result=answer;doc.lines.push(...answer.trace)
+   doc.runs.push(answer.status);doc.runs=doc.runs.slice(-20)
+   r.handoff=answer
+   logs.unshift(new Date().toLocaleTimeString()+' · Document Q&A · '+answer.status+' · '+answer.ms+' ms')
+   recordEvent('Studio','Document Q&A',answer.status,answer.ms)
+  }
+ }
  r.task=q||specs[id][0];r.finishedAt=new Date().toISOString();t.phase=r.status;t.result=r;t.busy=false
  t.lines.push(...r.trace)
  t.runs.push(r.status);t.runs=t.runs.slice(-20)
@@ -236,6 +308,7 @@ $('saveReport').onclick=()=>{
 $('generate').onclick=()=>{
  const t=tasks[active],r=t.result
  if(!r||worker)return
+ const idForModel=active
  const sources=r.evidence.length?r.evidence.slice(0,3).map(e=>e.quote):[r.guidance||r.summary]
  const finish=msg=>{
   clearTimeout(deadline);worker?.terminate();worker=null
@@ -247,23 +320,33 @@ $('generate').onclick=()=>{
   const current=worker=new Worker(url,{type:'module'})
   URL.revokeObjectURL(url)
   t.draft='Generating on this device…';repaint()
-  deadline=setTimeout(()=>finish('Model timed out. See verified evidence above.'),150000)
+  deadline=setTimeout(()=>finish('Model timed out. See verified evidence above.'),$('modelPick').value==='large'?300000:150000)
   current.onerror=()=>{if(worker===current)finish('Model unavailable. Evidence retained.')}
-  current.onmessage=({data})=>{
-   if(current!==worker||'progress' in data)return
+  current.onmessage=async({data})=>{
+   if(current!==worker)return
+   if('progress' in data){t.draft='Loading model asset · '+data.progress+'%';if(active===idForModel)$('draft').textContent=t.draft;return}
    if(data.error)return finish('Model unavailable. Evidence retained.')
    const answer=data.answer?.trim().replace(/^["“]|["”]$/g,'')
    const index=sources.findIndex(s=>s===answer)
+   if(index<0&&answer&&answer.length<1000&&r.evidence.length&&$('retrieval').value==='semantic'){
+    try{
+     const [claim,...emb]=await workstation.embed([answer,...sources])
+     if(current!==worker)return
+     const best=Math.max(...emb.map(v=>v.reduce((s,x,i)=>s+x*claim[i],0)))
+     r.draftSimilarity=Number(best.toFixed(3))
+     finish('Draft rejected · nearest cosine '+r.draftSimilarity+' · verified source instead: '+sources[0]);return
+    }catch{if(current!==worker)return}
+   }
    finish(index>=0?'AI-selected excerpt ['+(index+1)+'] · '+answer:'Unverified draft discarded. Source fallback · '+sources[0])
   }
-  current.postMessage({prompt:'Copy exactly one complete passage relevant to this task. Do not add words. Task: '+r.task+'\nPassages:\n'+sources.join('\n')})
+  current.postMessage({large:$('modelPick').value==='large',prompt:'Copy exactly one complete passage relevant to this task. Do not add words. Task: '+r.task+'\nPassages:\n'+sources.join('\n')})
  }catch{finish('Local AI unavailable. Evidence retained.')}
 }
 $('forget').onclick=()=>{
  if(!confirm('Clear all studio inputs, evidence and activity in this tab? Analytics counts are separate.'))return
  clearTimeout(deadline);worker?.terminate();worker=null
  for(const [id,s] of Object.entries(specs))tasks[id]={q:s[2],text:s[3],runs:[],lines:[],phase:'Ready'}
- logs=[];select(active)
+ $('sdkFile').value='';$('sdkResult').replaceChildren();logs=[];select(active)
 }
 select('research')
 })()

@@ -70,3 +70,14 @@ section,form{padding:16px}
 #records>div{grid-template-columns:1fr 1fr}
 nav{flex-wrap:wrap}
 }
+#themeToggle{width:auto;margin:0;background:transparent;border:1px solid var(--line);color:inherit;padding:6px 9px;font-size:13px}
+@media(max-width:540px){header{height:auto;padding-block:12px;flex-wrap:wrap;gap:8px}.links{gap:16px}}
+@media screen{
+:root[data-theme=light]{color-scheme:light;--line:#c6d4e1;--mint:#00725e;--blue:#1655aa;--pale:#40576f}
+[data-theme=light] body{background:#f3f7fb;color:#112c43}
+[data-theme=light] :is(#metrics>div,section,form,#sdkBox,#cloud,#agentsGrid button,input,select,textarea,#guide,#evidence article,#ratio,#sdkBox pre){background:#fff!important;color:#112c43!important;border-color:var(--line)!important}
+[data-theme=light] :is(#agentsGrid button[aria-pressed=true],.links span,#phase,#taskPhase,#status){background:#d6f5ec!important;color:#005745!important}
+[data-theme=light] :is(#review,output){color:#98450c}
+[data-theme=light] button:not(#themeToggle):not(#erase):not(#forget):not(#tabs button):not(#agentsGrid button){color:white}
+[data-theme=light] :is(#records,#legend) span[style]{color:#174d6d!important}
+}

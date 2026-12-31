@@ -189,7 +189,7 @@ function runModel(){
    env.allowLocalModels=false
    env.backends.onnx.wasm.numThreads=1
    env.backends.onnx.wasm.wasmPaths=cdn
-   const model=await pipeline('text-generation','onnx-community/SmolLM2-135M-Instruct-ONNX',{
+   const model=await pipeline('text-generation',data.large?'onnx-community/Qwen2.5-0.5B-Instruct':'onnx-community/SmolLM2-135M-Instruct-ONNX',{
     device:'wasm',dtype:'q4',progress_callback:p=>{
      if(p.status==='progress'&&p.progress)self.postMessage({progress:Math.round(p.progress)})
     }})

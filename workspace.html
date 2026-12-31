@@ -1,0 +1,154 @@
+<details id="sdkBox">
+<summary>Python SDK · inspect local agent logs</summary>
+<p>Install from the project repository with Python 3.10+. Use a virtual environment.</p>
+<pre>pip install git+https://github.com/suhani2112/AgentMedic-AI.git</pre>
+<pre>from agentmedic import monitor, export_runs
+
+@monitor
+def ask(question):
+    return agent.invoke(question)
+
+# After calling ask with your own agent
+export_runs("runs.json")</pre>
+<label>Open SDK export on this device<input id="sdkFile" type="file" accept=".json"></label>
+<div id="sdkResult"></div>
+</details>
+<style>
+#sdkBox{margin:18px 0;background:#142235;border:1px solid var(--line);padding:18px;border-radius:12px}
+#sdkBox summary{cursor:pointer;font-weight:600}
+#sdkBox pre{overflow:auto;background:#091521;padding:14px;border-radius:10px;font-size:13px}
+#sdkResult{max-height:260px;overflow:auto;overflow-wrap:anywhere}
+#studio input[type=checkbox]{width:auto;accent-color:var(--mint)}
+#studio #sourceOptions{margin-bottom:14px}
+#studio #sourceOptions p{font-size:13px}
+#studio #sourceOptions button{font-size:13px}
+#studio #taskTrace{list-style:none;padding:0;counter-reset:step}
+#taskTrace li{counter-increment:step;border-left:2px solid #387c76;margin-left:10px;padding:7px 12px}
+#taskTrace li:before{content:counter(step);color:#5ce1ba;font:12px monospace;padding-right:10px}
+@media print{
+ body{background:white!important;color:black!important}
+ header,#tabs,#metrics,#cloud,#agentsGrid,#taskForm,#fleet,#sdkBox,#studio button,#studio>p,#studio>small{display:none!important}
+ #studio main{display:block}#studio *{background:white!important;color:black!important;overflow:visible!important;max-height:none!important}
+ #studio article{break-inside:avoid}
+ #evidence a[href]:after{content:' (' attr(href) ')'}
+}
+</style>
+<script>
+const workstation=(()=>{
+ const $=id=>document.getElementById(id)
+ const cdn='https://cdn.jsdelivr.net/npm/'
+ $('sdkFile').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return
+  try{
+   if(file.size>4000000)throw Error()
+   const x=JSON.parse(await file.text())
+   if(x.schema!=='agentmedic.v1'||!Array.isArray(x.runs)||x.runs.length>5000)throw Error()
+   const results=new Map()
+   for(const row of x.runs){
+    if(typeof row.agent!=='string'||!['verified','recovered','review'].includes(row.outcome)||!Number.isFinite(row.latency_ms)||row.latency_ms<0)throw Error()
+    const stat=results.get(row.agent)||{n:0,verified:0,recovered:0,review:0,time:0}
+    stat.n++;stat[row.outcome]++;stat.time+=row.latency_ms;results.set(row.agent,stat)
+   }
+   $('sdkResult').replaceChildren(...Array.from(results,([label,s])=>{
+    const line=document.createElement('p')
+    line.textContent=[label,s.n+' calls',s.recovered+' recovered',s.review+' for review',Math.round(100*(1-s.review/s.n))+'% health',(s.time/s.n).toFixed(1)+' ms avg'].join(' · ')
+    return line
+   }))
+   if(!results.size)$('sdkResult').textContent='No runs in this file.'
+  }catch{$('sdkResult').textContent='Choose an agentmedic.v1 export under 4 MB.'}
+ }
+ async function extract(file){
+  if(file.size>5000000)throw Error('Choose a file under 5 MB.')
+  const bytes=new Uint8Array(await file.arrayBuffer())
+  let text=''
+  if(/\.pdf$/i.test(file.name)){
+   const pdf=await import(cdn+'pdfjs-dist@4.10.38/build/pdf.min.mjs')
+   pdf.GlobalWorkerOptions.workerSrc=cdn+'pdfjs-dist@4.10.38/build/pdf.worker.min.mjs'
+   const doc=await pdf.getDocument({data:bytes,isEvalSupported:false,disableFontFace:true,stopAtErrors:true}).promise
+   try{
+    if(doc.numPages>80)throw Error('Choose up to 80 PDF pages.')
+    for(let n=1;n<=doc.numPages;n++){
+     const page=await doc.getPage(n)
+     text+=(await page.getTextContent()).items.map(i=>i.str||'').join(' ')+'\n'
+     page.cleanup()
+     if(text.length>1000000)break
+    }
+   }finally{await doc.destroy()}
+  }else if(/\.docx$/i.test(file.name)){
+   const {unzipSync}=await import(cdn+'fflate@0.8.2/esm/browser.js')
+   const body=unzipSync(bytes,{filter:f=>f.name==='word/document.xml'&&f.originalSize<6000000})['word/document.xml']
+   if(!body)throw Error('Missing or oversized DOCX body.')
+   const xml=new TextDecoder().decode(body)
+   if(/<!DOCTYPE/i.test(xml))throw Error('Unsupported document markup.')
+   const doc=new DOMParser().parseFromString(xml,'application/xml')
+   text=Array.from(doc.getElementsByTagNameNS('*','p'),p=>Array.from(p.getElementsByTagNameNS('*','t'),t=>t.textContent).join('')).join('\n')
+  }else text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
+  if(!text.trim()||text.includes('\0'))throw Error('No readable text. Scanned pages need OCR first.')
+  if(text.length>1000000)throw Error('Use up to one million characters.')
+  return text
+ }
+ function encoder(){
+  let model
+  self.onmessage=async({data})=>{
+   try{
+    const base='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/'
+    const {env,pipeline}=await import(base+'transformers.min.js')
+    env.allowLocalModels=false
+    env.backends.onnx.wasm.numThreads=1
+    env.backends.onnx.wasm.wasmPaths=base
+    model??=await pipeline('feature-extraction','Xenova/all-MiniLM-L6-v2',{device:'wasm',dtype:'q8'})
+    const vectors=[]
+    for(let i=0;i<data.length;i+=8){
+     const v=await model(data.slice(i,i+8),{pooling:'mean',normalize:true})
+     vectors.push(...v.tolist())
+    }
+    self.postMessage({vectors})
+   }catch{self.postMessage({error:true})}
+  }
+ }
+ function embed(sentences){
+  return new Promise((resolve,reject)=>{
+   const url=URL.createObjectURL(new Blob(['('+encoder.toString()+')()'],{type:'text/javascript'}))
+   const w=new Worker(url,{type:'module'})
+   URL.revokeObjectURL(url)
+   function end(data){clearTimeout(timer);w.terminate();data?.vectors?resolve(data.vectors):reject(Error('Embedding model unavailable'))}
+   const timer=setTimeout(()=>end(),120000)
+   w.onerror=()=>end()
+   w.onmessage=e=>end(e.data)
+   w.postMessage(sentences)
+  })
+ }
+ async function memory(action,value){
+  const db=await new Promise((resolve,reject)=>{
+   const r=indexedDB.open('agentmedic.documents',1)
+   r.onupgradeneeded=()=>r.result.createObjectStore('vectors')
+   r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)
+  })
+  try{return await new Promise((resolve,reject)=>{
+   const tx=db.transaction('vectors',action==='read'?'readonly':'readwrite')
+   const store=tx.objectStore('vectors')
+   const req=action==='read'?store.get('last'):action==='save'?store.put(value,'last'):store.delete('last')
+   tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error)
+  })}finally{db.close()}
+ }
+ async function semantic(text,q,save){
+  const parts=text.split(/\n+|(?<=[.!?])\s+/).flatMap(s=>s.trim().match(/[\s\S]{1,550}/g)||[]).filter(Boolean)
+  if(!parts.length||parts.length>120)throw Error('Semantic mode needs 1–120 passages. Try a shorter document or keyword search.')
+  const stored=save?await memory('read').catch(()=>null):null
+  const cached=stored?.text===text&&stored?.vectors?.length===parts.length
+  const [query,...fresh]=await embed(cached?[q]:[q,...parts])
+  const vectors=cached?stored.vectors:fresh
+  const trace=[(cached?'Reused':'Encoded')+' '+parts.length+' MiniLM vectors · '+query.length+' dimensions']
+  if(save&&!cached){
+   try{await memory('save',{text,vectors});trace.push('Saved the latest document on this device')}
+   catch{trace.push('Storage unavailable · using this tab only')}
+  }
+  const ranked=vectors.map((v,i)=>({i,score:v.reduce((s,x,j)=>s+x*query[j],0)})).sort((a,b)=>b.score-a.score)
+  const hits=ranked.filter(r=>r.score>=.32).slice(0,3)
+  if(!hits.length)throw Error('No close semantic match. Check the document or rephrase.')
+  return {summary:'Top passage · '+(hits[0].i+1),status:'Verified',trace:[...trace,'Cosine similarity ranked the passages','Original text retained · similarity does not establish truth'],
+   evidence:hits.map(({i,score})=>({title:'Passage '+(i+1)+' · cosine '+score.toFixed(3),quote:parts[i]}))}
+ }
+ return {memory,extract,semantic,embed}
+})()
+</script>

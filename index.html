@@ -4,7 +4,15 @@
 <style><!--THEME--></style>
 <body data-history="shared">
 <header><strong><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#58e4be"/><path d="M5 18h7l3-9 6 18 3-9h7" stroke="#102c36" stroke-width="3" fill="none" stroke-linejoin="round"/></svg>AgentMedic AI</strong>
-<div class="links"><span><!--ENGINE--></span><a href="https://github.com/suhani2112/AgentMedic-AI">GitHub ↗</a><a href="/docs">API docs ↗</a></div></header>
+<div class="links"><span><!--ENGINE--></span><a href="https://github.com/suhani2112/AgentMedic-AI">GitHub ↗</a><a href="/docs">API docs ↗</a><button id="themeToggle">Light mode</button></div></header>
+<script>
+(()=>{
+ const btn=document.getElementById('themeToggle')
+ function apply(v){document.documentElement.dataset.theme=v;btn.textContent=v==='light'?'Dark mode':'Light mode'}
+ try{apply(localStorage.getItem('agentmedic.theme')||'dark')}catch{}
+ btn.onclick=()=>{apply(document.documentElement.dataset.theme==='light'?'dark':'light');try{localStorage.setItem('agentmedic.theme',document.documentElement.dataset.theme)}catch{}}
+})()
+</script>
 <!--BOOT-->
 <div class="wrap">
 <nav id="tabs"><button id="liveTab" aria-pressed="true">Live agent</button><button id="studioTab" aria-pressed="false">Agent studio</button><button id="labTab" aria-pressed="false">Recovery lab</button><button id="statsTab" aria-pressed="false">Analytics</button><button id="trainingTab" aria-pressed="false">Training</button></nav>
