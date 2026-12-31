@@ -19,11 +19,17 @@ class Studio(unittest.TestCase):
             return execute(Job(agent=agent,query="requests"),client)
 
     def test_provider_repair(self):
-        result=self.run_tools("research",[(503,{}),(200,{"message":{"items":[
-            {"title":["Paper"],"DOI":"10.1234/paper","abstract":"<p>Supported sentence. More text.</p>"}]}})])
+        result=self.run_tools("research",[(503,{}),(200,{"results":[
+            {"title":"Paper","doi":"10.1234/paper","abstract_inverted_index":{"Supported":[0],"sentence.":[1]}}]})])
         self.assertEqual(result["status"],"Recovered")
         self.assertEqual(result["evidence"][0]["quote"],"Supported sentence.")
-        self.assertEqual(self.calls,["api.openalex.org","api.crossref.org"])
+        self.assertEqual(self.calls,["api.crossref.org","api.openalex.org"])
+
+    def test_primary_and_quota(self):
+        result=self.run_tools("research",[(200,{"message":{"items":[
+            {"title":["Paper"],"DOI":"10.1234/paper","abstract":"<p>Supported sentence. More text.</p>"}]}})])
+        self.assertEqual(result["evidence"][0]["quote"],"Supported sentence.")
+        self.assertEqual(self.run_tools("research",[(429,{})])["attempts"],1)
 
     def test_denial(self):
         for code in [401,403,404,429]:

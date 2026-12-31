@@ -13,7 +13,7 @@ from langgraph.graph import StateGraph, START, END
 from pydantic import BaseModel, Field, model_validator
 from knowledge import store
 
-TOOLS = {"research": ("OpenAlex", "Crossref"), "api": ("PyPI", "PyPI releases")}
+TOOLS = {"research": ("Crossref", "OpenAlex"), "api": ("PyPI", "PyPI releases")}
 OUTCOMES = defaultdict(lambda: deque(maxlen=40))
 LOCK = Lock()
 
@@ -56,7 +56,7 @@ def fetch(client, provider, q):
         params = {"search":q,"per_page":3,"select":"title,doi,abstract_inverted_index"}
     elif provider == "Crossref":
         url = "https://api.crossref.org/works"
-        params = {"query.title":q,"rows":3,"select":"title,DOI,abstract"}
+        params = {"query.title":q,"filter":"has-abstract:true","rows":3,"select":"title,DOI,abstract"}
     else:
         name = re.sub(r"[-_.]+","-",q).lower()
         url = f"https://pypi.org/pypi/{name}/json" if provider=="PyPI" else f"https://pypi.org/simple/{name}/"
