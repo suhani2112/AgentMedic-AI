@@ -23,10 +23,14 @@ jobs:
           done
           docker logs lab
           exit 1
-      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.HF_SPACE != ''
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (vars.HF_SPACE != '' || github.event_name == 'workflow_dispatch')
         env:
-          HF_SPACE: ${{ vars.HF_SPACE }}
+          HF_SPACE: ${{ vars.HF_SPACE || 'suhani2112/AgentMedic-AI' }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::Add HF_TOKEN under repository Actions secrets before publishing"
+            exit 1
+          fi
           pip install huggingface_hub
           python publish.py
