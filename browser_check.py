@@ -1,5 +1,7 @@
 """Smoke test the built site with controlled responses and optional real providers."""
 import os
+import json
+from datetime import datetime, timezone
 import shutil
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -48,6 +50,38 @@ with sync_playwright() as p:
     page.select_option("#scope", "Fault test")
     assert int(page.inner_text("#fixed")) >= 2
     assert page.locator("#bars div").count() >= 4
+    assert page.evaluate("document.body.scrollWidth <= 390")
+    page.click("#trainingTab")
+    assert page.is_disabled("#fit")
+    page.check("#collect")
+    page.select_option("#channel", "Browser")
+    page.click("#liveTab")
+    check("denied")
+    check("normal")
+    page.click("#trainingTab")
+    assert page.inner_text("#sampleCount").startswith("1 live")
+    page.select_option("#collection","file")
+    def fixture(pattern):
+        rows = [dict(recorded_at=datetime.fromtimestamp(1700000000+i,timezone.utc).isoformat(),
+                     source="Browser",outcome="Review" if pattern(i) else "Verified",
+                     attempts=1,latency_ms=100) for i in range(105)]
+        page.set_input_files("#upload",dict(name="test.json",mimeType="application/json",
+                                             buffer=json.dumps(rows[::-1]).encode()))
+        page.wait_for_function("document.querySelector('#sampleCount').textContent.startsWith('105 live')")
+    fixture(lambda i: False)
+    assert page.is_disabled("#fit")
+    fixture(lambda i: i%2)
+    page.click("#fit")
+    assert "Lower error" in page.inner_text("#finding")
+    page.click("#liveTab")
+    check("normal")
+    assert "Personal estimate" in page.inner_text("#personal")
+    page.click("#trainingTab")
+    fixture(lambda i: i%2 if i<80 else i>=92)
+    page.click("#fit")
+    assert "did not beat" in page.inner_text("#finding")
+    page.click("#resetModel")
+    assert page.is_disabled("#fit")
     assert page.evaluate("document.body.scrollWidth <= 390")
     assert not errors, errors
     browser.close()

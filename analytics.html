@@ -80,6 +80,7 @@ const recordEvent=(()=>{
   a.download='agentmedic-analytics.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
  }
  get('tabs').addEventListener('click',()=>{
+  get('metrics').hidden=!get('training').hidden
   get('plots').hidden=get('stats').hidden
   draw()
  })

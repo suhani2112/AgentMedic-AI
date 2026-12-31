@@ -16,7 +16,7 @@
 <button id="start">Run check →</button>
 <p>Public names go to npm and, if needed, jsDelivr. A backup version may lag the registry. Use public names only.</p>
 <small>PRE-CALL RISK</small>
-<p id="risk">A live baseline needs one normal run. Models trained on synthetic data.</p>
+<b id="personal"></b><p id="risk">A live baseline needs one normal run. Models trained on synthetic data.</p>
 </form>
 <section aria-live="polite">
 <nav><small>EXECUTION TRACE</small><b id="phase">Ready</b></nav>
@@ -37,13 +37,14 @@ const $=id=>document.getElementById(id)
 const history=[]
 let context='',worker=null,deadline
 const syncMode=()=>{
+ $('personal').textContent=''
  $('start').textContent=$('mode').value==='python'?'Run Python check →':'Run check →'
  $('risk').textContent=$('mode').value==='python'?'Uses recent server calls. Both models are trained on synthetic data.':'Scores use previous live browser reads and synthetic training data.'
 }
 $('mode').onchange=syncMode
 syncMode()
-for(const id of ['live','lab','stats']) $(id+'Tab').onclick=()=>{
- for(const name of ['live','lab','stats']){
+for(const id of ['live','lab','stats','training']) $(id+'Tab').onclick=()=>{
+ for(const name of ['live','lab','stats','training']){
   $(name).hidden=id!==name
   $(name+'Tab').setAttribute('aria-pressed',String(id===name))
  }
@@ -100,6 +101,7 @@ $('lookup').onsubmit=async e=>{
  const name=$('pkg').value,mode=$('mode').value
  if(!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(name))return
  $('mode').disabled=$('pkg').disabled=$('start').disabled=$('explain').disabled=true
+ window.dispatchEvent(new CustomEvent('pre-check',{detail:mode==='python'?'Python':mode==='normal'?'Browser':''}))
  $('phase').textContent='Reading'
  $('events').replaceChildren()
  $('answer').textContent=name

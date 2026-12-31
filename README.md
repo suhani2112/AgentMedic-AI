@@ -136,3 +136,11 @@ The official Render dashboard has an optional Supabase account panel. Confirm yo
 Guest mode and the static Space do not require authentication. Tokens stay in tab memory. Sign in again after refresh. Only the Supabase publishable key belongs in the client. Row-level policies isolate user records. Labels can include public package names. Use public test inputs only.
 
 For an independent deployment, create your own Supabase project, apply the migration in supabase/migrations, set the Auth site URL to the deployment origin, and replace the project URL, publishable key and origin guard in cloud.html and dashboard.py. Never use a service-role key in the browser. CI exercises the opt-ins with mocked network responses and no real accounts.
+
+## Personal training experiment
+
+Open Training and choose one source. For a local session turn on collection and use Live agent. For Render's private history, sign in, enable both checkboxes in Private cloud history and select Flagged cloud runs. You can also load your own exported training JSON. Imported rows are user-supplied and cannot establish provenance. No training file is sent to a backend.
+
+The target is a first-read incident (Recovered or Review), including policy stops and unavailable packages. This is broader than an infrastructure outage. The in-tab logistic regression uses log mean latency, last retry indicator and incident frequency over five preceding same-source reads. Standardization fits only older training examples. The newest 25% of examples are held out chronologically and compared with a constant training event rate using Brier loss.
+
+Minimums of 60 reads, five examples of each class in training and three of each in evaluation are exploratory safeguards, not a reliability guarantee. The UI displays a separate personal estimate on matching live reads only after lower holdout loss. The model stays in memory, resets on page reload and cannot change repair policy. Default synthetic models remain unchanged. Offline tests use constructed sequences, not empirical evidence of accuracy.

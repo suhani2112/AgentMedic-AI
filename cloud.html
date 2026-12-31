@@ -39,6 +39,7 @@
  const base='/rest/v1/agent_runs'
  function logout(){
   clearTimeout(expiry);seq++;session=null;rows=[]
+  window.dispatchEvent(new CustomEvent("cloud-training",{detail:[]}))
   $('identity').textContent='Signed out'
   $('cloudList').replaceChildren()
   $('account').hidden=false;$('vault').hidden=true
@@ -63,6 +64,7 @@
   const list=await api(base+'?select=id,recorded_at,source,label,outcome,latency_ms,attempts,fault,training_opt_in&order=recorded_at.desc&limit=200')
   if(n!==seq)return
   rows=list
+  window.dispatchEvent(new CustomEvent("cloud-training",{detail:rows.filter(r=>r.training_opt_in)}))
   $('cloudList').replaceChildren(...rows.map(row=>{
    const el=document.createElement('div'),del=document.createElement('button')
    el.textContent=[new Date(row.recorded_at).toLocaleString(),row.source,row.label,row.outcome,row.latency_ms==null?'':row.latency_ms+' ms'].filter(Boolean).join(' · ')

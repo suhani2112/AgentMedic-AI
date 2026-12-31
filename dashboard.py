@@ -64,6 +64,7 @@ def dashboard(server=False, public=True):
     html = html.replace('<!--CLOUD-->', Path('cloud.html').read_text() if server and os.getenv("RENDER_EXTERNAL_HOSTNAME") == "agentmedic-ai.onrender.com" else '')
     return (html.replace('<!--BOOT-->', '<script>'+script+'</script>')
             .replace('<!--LIVE-->', live)
+            .replace('<!--TRAINING-->', Path('training.html').read_text())
             .replace('<!--CHECK-->', Path('inspect.html').read_text())
             .replace('<!--ANALYTICS-->', Path('analytics.html').read_text())
             .replace('<!--THEME-->', Path('theme.css').read_text())
