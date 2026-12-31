@@ -57,7 +57,34 @@ const workstation=(()=>{
    if(!results.size)$('sdkResult').textContent='No runs in this file.'
   }catch{$('sdkResult').textContent='Choose an agentmedic.v1 export under 4 MB.'}
  }
- async function extract(file){
+ let ocrScript
+ async function recognize(page,lang,session){
+  if(!window.Tesseract){
+   ocrScript??=new Promise((resolve,reject)=>{
+    const script=document.createElement('script')
+    script.src=cdn+'tesseract.js@6.0.1/dist/tesseract.min.js'
+    script.onload=resolve
+    script.onerror=()=>{ocrScript=null;reject(Error('OCR unavailable. Check your connection or paste the text.'))}
+    document.head.append(script)
+   })
+   await ocrScript
+  }
+  const size=page.getViewport({scale:1})
+  const viewport=page.getViewport({scale:Math.min(3,2400/Math.max(size.width,size.height))})
+  const canvas=document.createElement('canvas')
+  canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
+  try{
+   await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
+   session.worker??=window.Tesseract.createWorker(lang,1,{
+    workerPath:cdn+'tesseract.js@6.0.1/dist/worker.min.js',
+    corePath:cdn+'tesseract.js-core@6.0.0',
+    errorHandler:()=>{}
+   })
+   const worker=await session.worker
+   return (await worker.recognize(canvas)).data.text
+  }finally{canvas.width=canvas.height=0}
+ }
+ async function extract(file,progress=()=>{}){
   if(file.size>5000000)throw Error('Choose a file under 5 MB.')
   const bytes=new Uint8Array(await file.arrayBuffer())
   let text=''
@@ -65,15 +92,31 @@ const workstation=(()=>{
    const pdf=await import(cdn+'pdfjs-dist@4.10.38/build/pdf.min.mjs')
    pdf.GlobalWorkerOptions.workerSrc=cdn+'pdfjs-dist@4.10.38/build/pdf.worker.min.mjs'
    const doc=await pdf.getDocument({data:bytes,isEvalSupported:false,disableFontFace:true,stopAtErrors:true}).promise
+   const session={}
    try{
     if(doc.numPages>80)throw Error('Choose up to 80 PDF pages.')
+    const force=$('forceOCR').checked,lang=$('ocrLang').value
     for(let n=1;n<=doc.numPages;n++){
      const page=await doc.getPage(n)
-     text+=(await page.getTextContent()).items.map(i=>i.str||'').join(' ')+'\n'
+     let content=(await page.getTextContent()).items.map(i=>i.str||'').join(' ')
+     if(force||!content.trim()){
+      progress('Reading scan '+n+' of '+doc.numPages+' · check extracted text before use.')
+      let timer
+      try{
+       content=await Promise.race([recognize(page,lang,session),new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(Error('OCR timed out')),90000)
+       })])
+      }catch{throw Error('OCR failed on page '+n+'. Check connectivity or paste the text.')}
+      finally{clearTimeout(timer)}
+     }
+     text+=content+'\n'
      page.cleanup()
      if(text.length>1000000)break
     }
-   }finally{await doc.destroy()}
+   }finally{
+    session.worker?.then(w=>w.terminate()).catch(()=>{})
+    await doc.destroy()
+   }
   }else if(/\.docx$/i.test(file.name)){
    const {unzipSync}=await import(cdn+'fflate@0.8.2/esm/browser.js')
    const body=unzipSync(bytes,{filter:f=>f.name==='word/document.xml'&&f.originalSize<6000000})['word/document.xml']
@@ -83,7 +126,7 @@ const workstation=(()=>{
    const doc=new DOMParser().parseFromString(xml,'application/xml')
    text=Array.from(doc.getElementsByTagNameNS('*','p'),p=>Array.from(p.getElementsByTagNameNS('*','t'),t=>t.textContent).join('')).join('\n')
   }else text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
-  if(!text.trim()||text.includes('\0'))throw Error('No readable text. Scanned pages need OCR first.')
+  if(!text.trim()||text.includes('\0'))throw Error('No readable text. Try a clearer scan or paste text.')
   if(text.length>1000000)throw Error('Use up to one million characters.')
   return text
  }

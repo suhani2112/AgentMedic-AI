@@ -4,9 +4,7 @@
 
 AgentMedic monitors tool calls, validates results and records when a recovery succeeds or requires human review. The free dashboard supports a real Python API, local document processing and controlled failure demonstrations.
 
-[Interview guide](INTERVIEW.md) · [Resume, demo script and launch post](PLACEMENT.md)
-
-[Python SDK quickstart](SDK.md) · [Engineering study](STUDY.md)
+[Python SDK quickstart](SDK.md)
 
 ## Try a collaborative workflow
 
@@ -22,10 +20,10 @@ Open **Agent studio** and run any card. Start a second card while the first is w
 |---|---|---|
 | Research | Public topic → LangGraph → OpenAlex or Crossref | DOI format and title checks, up to three sources and extractive summaries. No full-paper fact checking. |
 | Data analysis | Local UTF-8 CSV, up to 5 MB, 100 columns, 10,000 rows | Handles quoted delimiters, tabs and semicolons. Reports blanks, duplicates, numeric ranges and totals. Rejects inconsistent row widths. |
-| Document Q&A | Local TXT, Markdown, CSV, text PDF or DOCX up to 5 MB | Retrieves keyword or MiniLM matches and quotes passages. Low overlap triggers review. Matching text can still be irrelevant. |
+| Document Q&A | Local TXT, Markdown, CSV, PDF (including scans) or DOCX up to 5 MB | Retrieves keyword or MiniLM matches and quotes passages. Low overlap triggers review. Matching text can still be irrelevant. |
 | API check | Public Python package name → PyPI | Validates name and version. A release index without a verified current version remains in review. |
 
-Research and API inputs go to the Render service and public providers. Studio files are processed locally. Optional browser storage keeps one document across sessions. Files are limited to one million extracted characters and PDFs to 80 pages. No OCR. Downloaded reports can contain excerpts. Review before sharing. The optional local SmolLM2 or larger Qwen2.5 model (roughly 800 MB) selects an evidence quote. If the generated text is unsupported, a deterministic source excerpt replaces it. This guards against unsupported output, not every kind of hallucination. The first model download is about 205 MB.
+Research and API inputs go to the Render service and public providers. Studio files are processed locally. Optional browser storage keeps one document across sessions. Files are limited to one million extracted characters and PDFs to 80 pages. Pages without text use Tesseract.js OCR locally. For mixed pages or broken text layers, choose **Read every PDF page as an image** before uploading. English is the default, with Hindi + English available. The engine and language data require network access on first use. Check extracted text, especially numbers, before relying on it. OCR takes up to 90 seconds per page before the app reports a timeout. Downloaded reports can contain excerpts. Review before sharing. Source summary runs without model downloads. The optional local SmolLM2 or larger Qwen2.5 model (roughly 800 MB) selects an evidence quote. If the generated text is unsupported, a deterministic source excerpt replaces it. This guards against unsupported output, not every kind of hallucination. SmolLM2 downloads about 205 MB on first use.
 
 The server permits at most two reads. The second action is ranked by recent outcomes per task, fault and provider in process memory. Results reset when the service restarts. Permission and quota errors stop immediately. Studio analytics excludes file names, contents and queries. Cloud history and personal training exclude studio events.
 
@@ -64,7 +62,7 @@ flowchart TD
     UI --> A[Analytics and JSON export]
 ```
 
-Risk scores use synthetic training data. Analytics includes tests, so filter by source before interpreting results. Recovery rate divides recovered calls by recovered plus review cases. A replay has no measured network latency.
+The live panel shows the fraction of the last 20 checks in this tab that needed recovery or review, separately for Python and browser checks. Simulations and the current check are excluded. This is a descriptive rate, not a forecast. Expand the synthetic estimates to compare the demo models. Analytics includes tests, so filter by source before interpreting results. Recovery rate divides recovered calls by recovered plus review cases. A replay has no measured network latency.
 
 ## Try a real tool call
 
@@ -168,6 +166,9 @@ Guest mode and the static Space do not require authentication. Tokens stay in ta
 For an independent deployment, create your own Supabase project, apply the migration in supabase/migrations, set the Auth site URL to the deployment origin, and replace the project URL, publishable key and origin guard in cloud.html and dashboard.py. Never use a service-role key in the browser. CI exercises the opt-ins with mocked network responses and no real accounts.
 
 ## Personal training experiment
+
+For real SDK history, call `export_runs("runs.json", agent="parser")` with your monitored agent name. In Training, choose **Training JSON** and load that single-agent file. Use production observations only and exclude test runs before collection. The SDK comparison orders events by SQLite ID, including calls in the same millisecond. Its next estimate stays in the comparison table and never controls npm checks or retries.
+
 
 Open Training and choose one source. For a local session turn on collection and use Live agent. For Render's private history, sign in, enable both checkboxes in Private cloud history and select Flagged cloud runs. You can also load your own exported training JSON. Imported rows are user-supplied and cannot establish provenance. No training file is sent to a backend.
 

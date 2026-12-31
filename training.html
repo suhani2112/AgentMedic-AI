@@ -8,7 +8,7 @@
 <label id="collectLabel"><input type="checkbox" id="collect"> Collect new live checks in this tab</label>
 <label id="fileLabel" hidden>Choose an AgentMedic training export<input type="file" accept=".json,application/json" id="upload"></label>
 <p id="hint"></p>
-<label>Source<select id="channel"><option>Python</option><option>Browser</option></select></label>
+<label>Source<select id="channel"><option>Python</option><option>Browser</option><option>SDK</option></select></label>
 <button id="resetModel" class="secondary">Clear tab data &amp; models</button>
 </section>
 <section aria-live="polite">
@@ -120,12 +120,14 @@
   return [set.length-n,n]
  }
  function render(){
+  if(scope()!=='file'&&src()==='SDK')$('channel').value='Python'
   const {rows,train,test}=dataset()
   const a=stats(train),b=stats(test)
   const enough=rows.length>=60&&Math.min(...a)>=5&&Math.min(...b)>=3
   $('collectLabel').hidden=scope()!=='local'
   $('fileLabel').hidden=scope()!=='file'
-  $('hint').textContent={local:'Enable collection, then use Live agent. This captures Python and browser registry checks only. Refresh clears the tab dataset.',cloud:document.getElementById('cloud')?'Sign in above and enable both saving and training. Uses flagged rows among the latest 200 cloud runs.':'Use the Python app to sign in and export your dataset, then choose Training JSON.',file:'Use Export training JSON from Private cloud history. Only valid live rows with distinct source and timestamp count.'}[scope()]
+  $('channel').querySelector('option:last-child').disabled=scope()!=='file'
+  $('hint').textContent={local:'Enable collection, then use Live agent. This captures Python and browser registry checks only. Refresh clears the tab dataset.',cloud:document.getElementById('cloud')?'Sign in above and enable both saving and training. Uses flagged rows among the latest 200 cloud runs.':'Use the Python app to sign in and export your dataset, then choose Training JSON.',file:'Use a cloud training export or a single-agent SDK export. Only include genuine calls.'}[scope()]
   $('sampleCount').textContent=rows.length+' live reads · '+(train.length+test.length)+' usable predictions'
   $('progress').value=rows.length
   $('balance').textContent='Training: '+a[0]+' verified / '+a[1]+' incidents · Evaluation: '+b[0]+' verified / '+b[1]+' incidents'
@@ -161,7 +163,7 @@
    $('comparison').append(line)
   }
   candidate=score<reference?{predict,source:src(),scope:scope(),window:rows.slice(-5)}:null
-  $('finding').textContent=candidate?'Lower error on this split. A separate personal estimate will appear on matching live checks until refresh or reset.':'The personal model did not beat the baseline. No personal score enabled.'
+  $('finding').textContent=src()==='SDK'?(candidate?'Lower holdout error. The next estimate applies only to the uploaded agent.':'No improvement over the baseline. Treat the comparison as exploratory.'):candidate?'Lower error on this split. A separate personal estimate will appear on matching live checks until refresh or reset.':'The personal model did not beat the baseline. No personal score enabled.'
  }
  $('autoFit').onchange=render
  for(const id of ['collection','channel'])$(id).onchange=()=>{clearModel();render()}
@@ -169,11 +171,27 @@
   clearModel();data.file=[];render()
   try{
    const file=$('upload').files[0]
-   if(!file||file.size>2000000)throw Error()
-   data.file=clean(JSON.parse(await file.text()))
+   if(!file||file.size>4000000)throw Error()
+   const payload=JSON.parse(await file.text())
+   if(payload?.schema==='agentmedic.v1'){
+    const rows=payload.runs,agent=rows?.[0]?.agent
+    if(!Array.isArray(rows)||rows.length>5000||typeof agent!=='string'||!agent||
+       rows.some(r=>r.agent!==agent||!Number.isSafeInteger(r.id)||r.id<1||
+        !Number.isFinite(r.latency_ms)||r.latency_ms<0||![1,2].includes(r.attempts)||
+        !['verified','recovered','review'].includes(r.outcome)||!Number.isFinite(Date.parse(r.at)))||
+       new Set(rows.map(r=>r.id)).size!==rows.length)throw Error()
+    $('channel').value='SDK'
+    data.file=rows.sort((a,b)=>a.id-b.id).map(r=>({
+     source:'SDK',time:Date.parse(r.at),ms:r.latency_ms,tries:r.attempts,
+     outcome:r.outcome[0].toUpperCase()+r.outcome.slice(1)
+    }))
+   }else{
+    data.file=clean(payload)
+    if(src()==='SDK'&&data.file.length)$('channel').value=data.file[0].source
+   }
    if(!data.file.length)throw Error()
    render()
-  }catch{$('hint').textContent='No usable records. Choose a training JSON export under 2 MB.'}
+  }catch{$('hint').textContent='Choose cloud training JSON or export_runs("runs.json", agent="name") for one SDK agent under 4 MB.'}
  }
  $('resetModel').onclick=()=>{
   data.file=[];data.local=[];$('autoFit').checked=false;$('upload').value='';$('collect').checked=false

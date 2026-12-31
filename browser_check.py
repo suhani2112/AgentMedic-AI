@@ -36,7 +36,10 @@ with sync_playwright() as p:
     for case, status in [("normal","Verified"), ("timeout","Recovered"), ("invalid","Recovered"),
                          ("denied","Review"), ("offline","Review")]:
         assert check(case) == status
-    assert "linear" in page.inner_text("#risk")
+    assert "excluded" in page.inner_text("#observed")
+    assert check("normal") == "Verified"
+    assert ("of 2 " if os.getenv("LIVE_CHECK") else "0 of 1 ") in page.inner_text("#observed")
+    assert "linear" in page.text_content("#risk")
     page.click("#labTab")
     page.click("#launch")
     assert "18 units" in page.inner_text("#result")
@@ -68,6 +71,14 @@ with sync_playwright() as p:
         page.set_input_files("#upload",dict(name="test.json",mimeType="application/json",
                                              buffer=json.dumps(rows[::-1]).encode()))
         page.wait_for_function("document.querySelector('#sampleCount').textContent.startsWith('105 live')")
+    sdk_rows = [dict(id=i+1,agent="parser",at="2026-01-01T00:00:00Z",attempts=1,
+                     latency_ms=4.3,outcome="review" if i%2 else "verified") for i in range(105)]
+    page.set_input_files("#upload",dict(name="sdk.json",mimeType="application/json",
+        buffer=json.dumps({"schema":"agentmedic.v1","runs":sdk_rows[::-1]}).encode()))
+    page.wait_for_function("document.querySelector('#channel').value==='SDK'")
+    page.click("#fit")
+    assert "uploaded agent" in page.inner_text("#finding")
+    page.select_option("#channel","Browser")
     fixture(lambda i: False)
     assert page.is_disabled("#fit")
     assert "80 public reads" in page.inner_text("#batchInfo")
@@ -100,6 +111,9 @@ with sync_playwright() as p:
     page.click("#documentCard")
     page.click("#taskRun")
     assert "30 days" in page.inner_text("#evidence")
+    assert page.input_value("#modelPick") == "extract"
+    page.click("#generate")
+    assert "30 days" in page.inner_text("#draft")
     page.fill("#taskQuery","When did Napoleon visit?")
     page.click("#taskRun")
     assert page.inner_text("#taskPhase")=="Review"

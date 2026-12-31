@@ -15,8 +15,9 @@
 </select></label>
 <button id="start">Run check →</button>
 <p>Public names go to npm and, if needed, jsDelivr. A backup version may lag the registry. Use public names only.</p>
-<small>PRE-CALL RISK</small>
-<b id="personal"></b><p id="risk">A live baseline needs one normal run. Models trained on synthetic data.</p>
+<small>LIVE HISTORY BEFORE THIS CHECK</small>
+<p id="observed"></p>
+<b id="personal"></b><details><summary>Synthetic model estimates</summary><p id="risk">A live baseline needs one normal run. Models trained on synthetic data.</p></details>
 </form>
 <section aria-live="polite">
 <nav><small>EXECUTION TRACE</small><b id="phase">Ready</b></nav>
@@ -36,7 +37,20 @@
 const $=id=>document.getElementById(id)
 const history=[]
 let context='',worker=null,deadline
+function baseline(mode){
+ const out=$('observed')
+ if(!['normal','python'].includes(mode)){
+  out.textContent='Simulation excluded from live history.'
+  return
+ }
+ const rows=history.filter(r=>r.mode===mode).slice(0,20)
+ const n=rows.length,k=rows.filter(r=>r.status!=='Verified').length
+ if(!n){out.textContent='No earlier live checks for this source in this tab.';return}
+ out.textContent=k+' of '+n+' previous checks needed recovery or review · '+(100*k/n).toFixed(1)+'% observed in this tab.'
+ if(n<20)out.textContent+=' Small sample.'
+}
 const syncMode=()=>{
+ baseline($('mode').value)
  $('personal').textContent=''
  $('start').textContent=$('mode').value==='python'?'Run Python check →':'Run check →'
  $('risk').textContent=$('mode').value==='python'?'Uses recent server calls. Both models are trained on synthetic data.':'Scores use previous live browser reads and synthetic training data.'
@@ -107,6 +121,7 @@ $('lookup').onsubmit=async e=>{
  $('answer').textContent=name
  $('guide').textContent='Checking response…'
  $('note').textContent='Optional local model · about 205 MB on first use. Check generated advice.'
+ baseline(mode)
  const prev=history.filter(r=>r.mode==='normal').slice(0,20)
  let scores=null
  if(prev.length){

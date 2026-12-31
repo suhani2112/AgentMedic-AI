@@ -11,6 +11,10 @@
 <label id="textBox">Or paste text<textarea rows="6" id="taskText" maxlength="1000000"></textarea></label>
 <label id="queryBox"><span id="queryLabel"></span><input id="taskQuery" maxlength="120"></label>
 <div id="sourceOptions" hidden>
+<details><summary>Scanned PDFs · automatic OCR</summary>
+<p>OCR downloads a recognition engine and language data when needed. Pages stay on this device. Review the extracted text before searching.</p>
+<label>Scan language<select id="ocrLang"><option value="eng">English</option><option value="hin+eng">Hindi + English</option></select></label>
+<label><input type="checkbox" id="forceOCR"> Read every PDF page as an image</label></details>
 <label>Passage retrieval<select id="retrieval"><option value="keywords">Keywords · offline</option><option value="semantic">Semantic · MiniLM</option></select></label>
 <p>Semantic mode downloads about 45 MB once. English text works best. Up to 120 passages.</p>
 <label><input type="checkbox" id="remember"> Store latest semantic document and vectors on this device</label>
@@ -29,7 +33,7 @@
 <div id="evidence"></div>
 <ol id="taskTrace"></ol>
 <p id="taskGuide"></p>
-<label>On-device language model<select id="modelPick"><option value="small">SmolLM2 · 135M</option><option value="large">Qwen2.5 · 0.5B · larger download</option></select></label>
+<label>Report method<select id="modelPick"><option value="extract">Source summary · no model download</option><option value="small">SmolLM2 · 135M</option><option value="large">Qwen2.5 · 0.5B · larger download</option></select></label>
 <button class="secondary" id="generate" disabled>Generate local report</button>
 <p id="draft">Optional local AI · about 205 MB on first use. Only exact source excerpts are accepted.</p>
 <button class="secondary" id="saveReport" disabled>Download report ↓</button>
@@ -69,7 +73,7 @@ const $=id=>document.getElementById(id)
 const specs={
  research:['Research','Public research topic','agent reliability','', 'Search scholarly metadata via OpenAlex or Crossref. Use public topics only. Results are excerpts, not independent fact checks.'],
  analysis:['Data analysis','','','City,Orders,Revenue\nJaipur,8,1200\nMumbai,12,2300\nJaipur,6,910','Analyze a CSV locally. Check missing values, duplicates and numeric summaries.'],
- document:['Document Q&A','Question','How long is the return window?','The return window is 30 days after delivery.\nOrders are dispatched within two working days.\nRefunds go to the original payment method.','Search PDF, DOCX, TXT, CSV or Markdown locally. Scanned images need OCR first. Answers quote the strongest matching passages.'],
+ document:['Document Q&A','Question','How long is the return window?','The return window is 30 days after delivery.\nOrders are dispatched within two working days.\nRefunds go to the original payment method.','Search PDF, DOCX, TXT, CSV or Markdown locally. Empty PDF text layers trigger local OCR. Answers quote the strongest matching passages.'],
  api:['API check','Public PyPI package','requests','','Validate public Python package metadata. No code is installed or executed.']
 }
 const tasks=Object.fromEntries(Object.entries(specs).map(([id,s])=>[id,{q:s[2],text:s[3],runs:[],phase:'Ready',lines:[],busy:false}]))
@@ -161,7 +165,7 @@ function repaint(){
   body.textContent=e.quote===e.title?'Title only · no abstract available':e.quote
   a.append(title,body);return a
  }))
- $('draft').textContent=t.draft||'Optional local download · SmolLM2 about 205 MB, Qwen up to 1 GB. Only exact excerpts are accepted.'
+ $('draft').textContent=t.draft||'Source summary works without model downloads. Optional SmolLM2 ≈205 MB, Qwen up to 1 GB.'
  $('generate').disabled=!r||!!worker
  $('saveReport').disabled=$('printReport').disabled=!r
  $('activity').replaceChildren(...logs.slice(0,20).map(s=>{const line=document.createElement('div');line.textContent=s;return line}))
@@ -198,13 +202,15 @@ $('taskFile').onchange=async e=>{
  const id=active,t=tasks[id],file=e.target.files[0]
  if(!file)return
  t.busy=true;repaint()
- t.text='';$('taskText').value='';$('taskError').textContent=''
+ t.result=null;t.draft='';t.phase='Reading';t.lines=[];repaint();t.text='';$('taskText').value='';$('taskError').textContent=''
  try{
   if(id==='analysis'&&!/\.csv$/i.test(file.name))throw Error('Select a CSV file.')
-  const value=await workstation.extract(file)
-  if(tasks[id]===t){t.text=value;if(active===id)$('taskText').value=t.text}
+  const value=await workstation.extract(file,msg=>{
+   if(active===id&&tasks[id]===t)$('taskError').textContent=msg
+  })
+  if(tasks[id]===t){t.text=value;if(active===id){$('taskText').value=t.text;$('taskError').textContent=''}}
  }catch(err){if(active===id)$('taskError').textContent=err.message||'Could not read the file.'}
- finally{t.busy=false;repaint()}
+ finally{t.busy=false;t.phase='Ready';repaint()}
 }
 $('chain').onchange=()=>$('followLabel').hidden=!$('chain').checked
 $('recall').onclick=async()=>{
@@ -310,6 +316,10 @@ $('generate').onclick=()=>{
  if(!r||worker)return
  const idForModel=active
  const sources=r.evidence.length?r.evidence.slice(0,3).map(e=>e.quote):[r.guidance||r.summary]
+ if($('modelPick').value==='extract'){
+  t.draft=[r.summary,...new Set(sources)].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' · ')
+  repaint();return
+ }
  const finish=msg=>{
   clearTimeout(deadline);worker?.terminate();worker=null
   if(t.result===r)t.draft=msg
