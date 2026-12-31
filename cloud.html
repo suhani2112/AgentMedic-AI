@@ -1,0 +1,131 @@
+<details id="cloud">
+<summary>Private cloud history <span id="identity">Signed out</span></summary>
+<div class="cloudBody">
+<form id="account" method="post" autocomplete="on">
+<p>Sign in to see your saved checks across devices. Guest mode stays available.</p>
+<label>Email<input type="email" id="mail" autocomplete="email" required></label>
+<label>Password<input type="password" id="secret" autocomplete="current-password" required minlength="8" maxlength="128"></label>
+<nav><button id="signin">Sign in</button><button class="secondary" id="signup" type="submit">Create account</button></nav>
+<p>Confirm your email after signing up, then return here to sign in. Refreshing the page ends this tab's session.</p>
+</form>
+<div id="vault" hidden>
+<label><input type="checkbox" id="sync"> Save new checks to my private history</label>
+<p>Includes package or scenario name, source, outcome, timing, attempts and fault category. Previous guest checks stay on this device.</p>
+<label><input type="checkbox" id="research" disabled> Flag future live reads for my training dataset</label>
+<p>Controlled tests are excluded. Training is not automatic. Export includes only opted-in live rows from the latest 200 saved runs.</p>
+<nav><button class="secondary" id="reloadCloud">Refresh</button><button class="secondary" id="dataset">Export training JSON</button><button class="secondary" id="signout">Sign out</button></nav>
+<div id="cloudList"></div>
+</div>
+<output id="message" aria-live="polite"></output>
+</div>
+</details>
+<style>
+#cloud{border:1px solid var(--line);background:#111c2b;border-radius:12px;margin-bottom:18px}
+#cloud summary{cursor:pointer;padding:14px 18px;font-weight:600}
+#identity{color:var(--mint);font-weight:400;font-size:13px;margin-left:10px;overflow-wrap:anywhere}
+.cloudBody{padding:0 18px 16px}.cloudBody form{max-width:560px;padding:0;border:0}
+.cloudBody p{font-size:13px}.cloudBody nav{flex-wrap:wrap;gap:6px}
+.cloudBody button{width:auto;font-size:13px}
+#cloudList{max-height:300px;overflow:auto}
+#cloudList div{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line);font-size:13px;overflow-wrap:anywhere;padding:6px 0}
+#cloud input[type=checkbox]{width:auto;accent-color:var(--mint)}
+</style>
+<script>
+(()=>{
+ const url='https://xeyuayjefoarbanyfpwp.supabase.co',apikey='sb_publishable_lJaYPitk3k_gKEktgxN_vw_8XLs2imS'
+ const $=id=>document.getElementById(id)
+ let session=null,rows=[],expiry,seq=0
+ const say=t=>$('message').textContent=t
+ const base='/rest/v1/agent_runs'
+ function logout(){
+  clearTimeout(expiry);seq++;session=null;rows=[]
+  $('identity').textContent='Signed out'
+  $('cloudList').replaceChildren()
+  $('account').hidden=false;$('vault').hidden=true
+  $('research').checked=$('sync').checked=false;$('research').disabled=true
+  $('account').reset()
+ }
+ async function api(path,method='GET',body,auth=session){
+  const headers={apikey,'Content-Type':'application/json'}
+  if(auth)headers.Authorization='Bearer '+auth.access_token
+  const r=await fetch(url+path,{method,headers,body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(18000),cache:'no-store',credentials:'omit'})
+  if(!r.ok){
+   if(r.status===401&&auth===session&&auth)logout()
+   throw Error(r.status===429?'Too many requests. Please wait before retrying.':path.includes('token')?'Check your credentials and confirm your email.':path.includes('signup')?'Sign-up unavailable. Check your email and password or try later.':'Cloud request failed. Check your connection or sign in again.')
+  }
+  const text=await r.text()
+  return text?JSON.parse(text):null
+ }
+ function fail(e){say(e.name==='Error'?e.message:'Cloud unavailable. Local checks still work.')}
+ async function refresh(){
+  if(!session)return
+  const n=++seq
+  const list=await api(base+'?select=id,recorded_at,source,label,outcome,latency_ms,attempts,fault,training_opt_in&order=recorded_at.desc&limit=200')
+  if(n!==seq)return
+  rows=list
+  $('cloudList').replaceChildren(...rows.map(row=>{
+   const el=document.createElement('div'),del=document.createElement('button')
+   el.textContent=[new Date(row.recorded_at).toLocaleString(),row.source,row.label,row.outcome,row.latency_ms==null?'':row.latency_ms+' ms'].filter(Boolean).join(' · ')
+   del.textContent='Delete';del.className='secondary'
+   del.onclick=async()=>{
+    if(!confirm('Delete this saved cloud run?'))return
+    try{await api(base+'?id=eq.'+encodeURIComponent(row.id),'DELETE');await refresh()}catch(e){fail(e)}
+   }
+   el.append(del);return el
+  }))
+  say(rows.length+' recent cloud runs · '+rows.filter(r=>r.training_opt_in).length+' flagged for training')
+ }
+ $('account').onsubmit=async e=>{
+  e.preventDefault()
+  const create=e.submitter===$('signup')
+  const body={email:$('mail').value.trim(),password:$('secret').value}
+  $('secret').value=''
+  $('signin').disabled=$('signup').disabled=true
+  say('Connecting…')
+  try{
+   if(create){
+    // PKCE ensures the confirmation redirect contains no bearer tokens.
+    const bytes=crypto.getRandomValues(new Uint8Array(48))
+    const digest=await crypto.subtle.digest('SHA-256',bytes)
+    body.code_challenge=btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
+    body.code_challenge_method='s256'
+   }
+   const data=await api(create?'/auth/v1/signup?redirect_to='+encodeURIComponent(location.origin+'/'):'/auth/v1/token?grant_type=password','POST',body,null)
+   if(!data?.access_token){say('Check your email for confirmation, then come back here and sign in.');return}
+   session=data
+   $('identity').textContent=data.user.email
+   $('vault').hidden=false;$('account').hidden=true
+   expiry=setTimeout(()=>{logout();say('Session expired. Sign in again.')},data.expires_in*1000)
+   await refresh()
+  }catch(err){fail(err)}
+  finally{$('signin').disabled=$('signup').disabled=false}
+ }
+ $('sync').onchange=()=>{
+  $('research').disabled=!$('sync').checked
+  if(!$('sync').checked)$('research').checked=false
+ }
+ $('signout').onclick=()=>{
+  const prev=session;logout();say('Signed out on this page.')
+  api('/auth/v1/logout?scope=local','POST',null,prev).catch(()=>say('Local session cleared. Remote sign-out was unavailable.'))
+ }
+ $('reloadCloud').onclick=()=>refresh().catch(fail)
+ $('dataset').onclick=()=>{
+  const records=rows.filter(r=>r.training_opt_in&&['Python','Browser'].includes(r.source)).map(({recorded_at,source,outcome,latency_ms,attempts,fault})=>({recorded_at,source,outcome,latency_ms,attempts,fault}))
+  if(!records.length){say('No flagged live runs yet.');return}
+  const a=document.createElement('a')
+  a.download='agentmedic-live.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(records,null,2)],{type:'application/json'}))
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ }
+ window.addEventListener('agent-run',async e=>{
+  if(!session||!$('sync').checked)return
+  const current=session
+  const {source,name,status,ms,attempts,fault}=e.detail
+  const training_opt_in=$('research').checked&&['Python','Browser'].includes(source)
+  try{
+   await api(base,'POST',{source,label:name,outcome:status,latency_ms:ms,attempts,fault,training_opt_in})
+   if(current===session)await refresh()
+  }catch(err){if(current===session){say('Run not saved. Refresh cloud history to check your connection.');$('cloud').open=true}}
+ })
+ window.addEventListener('pagehide',logout)
+})()
+</script>

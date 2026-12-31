@@ -8,6 +8,7 @@
 <!--BOOT-->
 <div class="wrap">
 <nav id="tabs"><button id="liveTab" aria-pressed="true">Live agent</button><button id="labTab" aria-pressed="false">Recovery lab</button><button id="statsTab" aria-pressed="false">Analytics</button></nav>
+<!--CLOUD-->
 <!--ANALYTICS-->
 <!--LIVE-->
 <div id="lab" hidden>
@@ -60,7 +61,7 @@ el('controls').onsubmit=async e=>{
  const record=await r.json()
  if(tabOnly){localRuns.unshift(record);localRuns.splice(20)}
  show(record)
- recordEvent("Inventory",record.sku+" / "+record.scenario,record.status,Math.round(performance.now()-started))
+ recordEvent("Inventory",record.sku+" / "+record.scenario,record.status,Math.round(performance.now()-started),record.attempts,record.error||record.action||null)
  await refresh()
  }catch{recordEvent("Inventory",el('scenario').value,'review',null);el('error').textContent='Could not load run. Check the API and retry.'}
  finally{el('launch').disabled=false}

@@ -1,5 +1,6 @@
 """Compose both deployments from one interface."""
 import json
+import os
 from pathlib import Path
 from engine import agent
 from knowledge import store
@@ -60,6 +61,7 @@ def dashboard(server=False, public=True):
         html = html.replace('Shared demo history', 'Replay history').replace('Run simulation →', 'Score & replay →')
         html = html.replace(" const runs=tabOnly?localRuns:await (await fetch('/runs')).json()", "")
         html = html[:html.index(" const r=await fetch")] + " replay(data)\n" + html[html.index(" await refresh()"):]
+    html = html.replace('<!--CLOUD-->', Path('cloud.html').read_text() if server and os.getenv("RENDER_EXTERNAL_HOSTNAME") == "agentmedic-ai.onrender.com" else '')
     return (html.replace('<!--BOOT-->', '<script>'+script+'</script>')
             .replace('<!--LIVE-->', live)
             .replace('<!--CHECK-->', Path('inspect.html').read_text())

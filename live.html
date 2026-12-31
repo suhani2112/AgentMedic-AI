@@ -163,7 +163,7 @@ $('lookup').onsubmit=async e=>{
   $('phase').textContent=status
   $('answer').textContent=version?name+'@'+version+' · '+source:'Stopped for review'
   context={status,signal:faults.join(', ')||'healthy',guide}
-  recordEvent(mode==='python'?'Python':mode==='normal'?'Browser':'Fault test',name+' / '+mode,status,ms)
+  recordEvent(mode==='python'?'Python':mode==='normal'?'Browser':'Fault test',name+' / '+mode,status,ms,attempts,faults[0]||null)
   history.unshift({at:new Date().toISOString(),name,mode,status,attempts,ms,source,version,faults,scores,guide})
   history.splice(100)
   $('timeline').replaceChildren(...history.slice(0,8).map(r=>{

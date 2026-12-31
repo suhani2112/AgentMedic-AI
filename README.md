@@ -128,3 +128,11 @@ To test the exported UI, install Playwright and Chrome, export the site and run 
 The included render.yaml requests a free Docker web service, checks /health and disables automatic redeploys. Review your workspace limits before deploying. Open the resulting service root to run the Python lookup or LangGraph lab. Check /docs for the API. This deployment is independent of the static Space.
 
 PUBLIC_DEMO=1 keeps simulation history in the current tab, disables Ollama calls and caps application requests to 60 per minute across the process. The read-only package endpoint uses shared recent timing and fault telemetry. SQLite keeps up to 5,000 monitor records on ephemeral storage. Public package names appear in HTTP paths. This preview has no login, persistent data guarantee or production SLA.
+
+## Private cloud history
+
+The official Render dashboard has an optional Supabase account panel. Confirm your email and sign in, then explicitly enable saving. Only new checks are sent. The separate training checkbox flags future live Python or browser checks for a private JSON export. It does not train a model or publish a dataset. Cloud history shows the most recent 200 rows. Delete individual records from that panel. Clearing local analytics does not delete cloud rows. Signing out does not clear local analytics on shared devices.
+
+Guest mode and the static Space do not require authentication. Tokens stay in tab memory. Sign in again after refresh. Only the Supabase publishable key belongs in the client. Row-level policies isolate user records. Labels can include public package names. Use public test inputs only.
+
+For an independent deployment, create your own Supabase project, apply the migration in supabase/migrations, set the Auth site URL to the deployment origin, and replace the project URL, publishable key and origin guard in cloud.html and dashboard.py. Never use a service-role key in the browser. CI exercises the opt-ins with mocked network responses and no real accounts.

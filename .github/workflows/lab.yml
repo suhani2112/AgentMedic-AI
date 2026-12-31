@@ -16,7 +16,7 @@ jobs:
       - run: python -m unittest -v
       - run: docker build -t agentmedic .
       - run: |
-          docker run -e PUBLIC_DEMO=1 --name lab -d -p 127.0.0.1:7860:7860 agentmedic
+          docker run -e RENDER_EXTERNAL_HOSTNAME=agentmedic-ai.onrender.com -e PUBLIC_DEMO=1 --name lab -d -p 127.0.0.1:7860:7860 agentmedic
           for i in {1..30}; do
             if curl -fsS --max-time 3 http://localhost:7860/health; then
               curl -fsS http://localhost:7860/ | grep "Run Python check"
@@ -30,6 +30,7 @@ jobs:
       - run: python benchmark.py
       - run: pip install playwright
       - run: python browser_check.py
+      - run: APP_URL=http://127.0.0.1:7860/ python cloud_check.py
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'suhani2112/AgentMedic-AI'
         env:
           HF_SPACE: suhani2112/AgentMedic-AI
