@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentMedic AI • Recovery lab</title>
+<style>
+*{box-sizing:border-box}body{background:#0a1320;color:#ebf3ff;font:16px/1.5 system-ui;margin:auto;padding:3vw;max-width:1120px}
+header,nav{display:flex;justify-content:space-between;align-items:center;gap:12px}header{padding-bottom:21px;border-bottom:1px solid #29394c;font-size:20px}a,b,small{color:#62e2c1}a,small{font:13px monospace}h1{font-size:clamp(32px,5vw,56px);letter-spacing:-2px;margin:34px 0 0}p,label{color:#a2b6cf}p{margin:4px 0 24px}
+main{display:grid;grid-template-columns:2fr 3fr;gap:18px}section,form{padding:24px;background:#111f30;border:1px solid #27394e;border-radius:18px}
+input,select,button{font:inherit;color:inherit;background:#0b1625;width:100%;border:1px solid #354760;border-radius:9px;padding:10px;margin:4px 0 12px}
+button{background:#62e2c1;color:#08231f;font-weight:bold;border:none;cursor:pointer;margin:12px 0 0}button:disabled{opacity:.5}label{font-size:14px;display:block;flex:1}
+progress{width:100%;accent-color:#62e2c1}li{padding:6px}li::marker{color:#62e2c1}article{margin:18px 0}#history button{text-align:left;background:#18293c;color:#e0efff;font:14px monospace}#history button:hover{background:#294260}h2{margin:0 0 12px;font-size:20px}output{color:#ffd38b}@media(max-width:700px){main{grid-template-columns:1fr}section,form{padding:16px}}
+</style>
+<header><strong><b>✚</b> AgentMedic AI</strong><a href="/docs">API docs ↗</a></header>
+<h1>Recovery lab</h1><p>Inject a fault into an inventory agent and inspect each recovery step. Synthetic telemetry only.</p>
+<main><form id="controls"><h2>Simulate a read</h2>
+<label>Fault scenario<select id="scenario"><option value="timeout">Transient timeout</option><option value="schema">Unexpected JSON wrapper</option><option value="lookup">Malformed SKU</option><option value="denied">Permission denied</option><option value="outage">Persistent outage</option><option value="healthy">No fault</option></select></label>
+<label>Product<select id="sku"><option>AX7</option><option>KR2</option></select></label>
+<label>Prior latency (ms)<input id="latency" type="number" min="0" max="60000" value="1200" required></label>
+<nav><label>Retries<input id="retry" type="number" min="0" max="20" value="2" required></label><label>Error rate (%)<input id="rate" type="number" min="0" max="100" value="15" required></label></nav>
+<button id="launch">Run simulation →</button><output id="error"></output></form>
+<section aria-live="polite"><nav><small>NEXT-STEP RISK</small><b id="status">Ready</b></nav>
+<article id="scores">Run a simulation to compare model estimates.</article>
+<h2>Execution trace</h2><ol id="trace"></ol><b id="result"></b><article><small id="source"></small><p id="summary"></p></article></section></main>
+<article><h2>Recent runs</h2><p>Shared demo history · select a run to inspect it</p><div id="history"></div></article>
+<script>
+const el=id=>document.getElementById(id)
+function show(s){
+ el('status').textContent=s.scenario+' / '+s.status
+ el('scores').replaceChildren()
+ for(const [name,v] of Object.entries(s.scores)){
+  const bar=document.createElement('progress')
+  bar.value=v
+  el('scores').append(name+' · '+(100*v).toFixed(1)+'%',bar)
+ }
+ el('trace').replaceChildren(...s.trace.map(t=>{const li=document.createElement('li');li.textContent=t;return li}))
+ el('result').textContent=s.error?'Human review required':s.result.sku+' · '+s.result.stock+' units'
+ el('source').textContent=s.source
+ el('summary').textContent=s.summary
+}
+async function refresh(){
+ const runs=await (await fetch('/runs')).json()
+ el('history').replaceChildren(...runs.map(s=>{
+  const b=document.createElement('button')
+  b.textContent=[s.sku,s.scenario,s.status,s.attempts+' read(s)',s.window[0]+' ms'].join('  /  ')
+  b.onclick=()=>show(s)
+  return b
+ }))
+}
+el('controls').onsubmit=async e=>{
+ e.preventDefault()
+ el('launch').disabled=true
+ el('error').textContent=''
+ try{
+ const data={scenario:el('scenario').value,sku:el('sku').value,latency_ms:+el('latency').value,retries:+el('retry').value,error_rate:el('rate').value/100}
+ const r=await fetch('/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(!r.ok)throw Error()
+ show(await r.json())
+ await refresh()
+ }catch{el('error').textContent='Could not load run. Check the API and retry.'}
+ finally{el('launch').disabled=false}
+}
+refresh().catch(()=>el('history').textContent='History unavailable')
+</script></html>

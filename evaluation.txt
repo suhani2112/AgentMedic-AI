@@ -1,0 +1,3 @@
+Synthetic holdout • 1,000 windows • seed 99
+linear: AUROC 0.824, Brier 0.144
+neural: AUROC 0.826, Brier 0.145

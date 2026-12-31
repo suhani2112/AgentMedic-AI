@@ -1,0 +1,4 @@
+services:
+  lab:
+    build: .
+    ports: ["127.0.0.1:7860:7860"]
