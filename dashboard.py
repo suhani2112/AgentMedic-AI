@@ -61,7 +61,7 @@ def dashboard(server=False, public=True):
         html = html.replace('Shared demo history', 'Replay history').replace('Run simulation →', 'Score & replay →')
         html = html.replace(" const runs=tabOnly?localRuns:await (await fetch('/runs')).json()", "")
         html = html[:html.index(" const r=await fetch")] + " replay(data)\n" + html[html.index(" await refresh()"):]
-    html = html.replace('<!--CLOUD-->', Path('cloud.html').read_text() if server and os.getenv("RENDER_EXTERNAL_HOSTNAME") == "agentmedic-ai.onrender.com" else '')
+    html = html.replace('<!--CLOUD-->', Path('cloud.html').read_text() if (not server or os.getenv("RENDER_EXTERNAL_HOSTNAME") == "agentmedic-ai.onrender.com") else '')
     return (html.replace('<!--BOOT-->', '<script>'+script+'</script>')
             .replace('<!--LIVE-->', live)
             .replace('<!--STUDIO-->', Path('studio.html').read_text())

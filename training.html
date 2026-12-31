@@ -25,7 +25,7 @@
 <h2>3. Compare predictions</h2>
 <p id="quality">Evaluation uses the newest 25% of eligible examples. Each prediction uses only earlier reads.</p>
 <div id="comparison"></div>
-<p id="classification"></p><p id="finding"></p>
+<p id="prospective"></p><p id="classification"></p><p id="finding"></p>
 </section>
 <section id="publicReport">
 <small>SEPARATE EXPERIMENT · PUBLIC NPM</small>
@@ -51,6 +51,7 @@
  const data={local:[],cloud:[],file:[]}
  const src=()=>$('channel').value
  const scope=()=>$('collection').value
+ let pending=null,forward=[]
  let candidate=null,newCount=0,lastSeen=null
  const report=<!--LATENCY-->
  $('batchInfo').textContent=report.date+' · '+report.reads+' public reads · '+report.incidents+' first-read incidents. Separate from your personal data. The first five reads provide context, followed by '+report.fit+' training and '+report.test+' evaluation examples.'
@@ -165,7 +166,11 @@
   if(enough&&$('autoFit').checked&&(newCount>=20||!$('comparison').children.length))$('fit').click()
   $('split').textContent='Minimum 60 reads per source. The first 5 provide context. Each outcome class needs 5 training examples and 3 evaluation examples. Test scenarios never count.'
  }
+ function resetForward(){
+  pending=null;forward=[];$('prospective').textContent=''
+ }
  function clearModel(){
+  resetForward()
   $('classification').textContent=""
   candidate=null;newCount=0;lastSeen=null
   $('personal').textContent=''
@@ -203,7 +208,8 @@
   const pct=x=>(100*x).toFixed(1)+'%'
   $('classification').textContent='Logistic holdout · threshold 0.50 · precision '+(tp+fp?pct(tp/(tp+fp)):'undefined (no predicted incidents)')+
    ' · recall '+pct(tp/positives)+' · F1 '+pct(2*tp/(tp+fp+positives))+' · ROC AUC '+(wins/(positives*neg)).toFixed(3)
-  candidate=score<reference?{predict,source:src(),scope:scope(),window:rows.slice(-5)}:null
+  resetForward()
+  candidate=score<reference?{predict,base,source:src(),scope:scope(),window:rows.slice(-5)}:null
   $('finding').textContent=src()==='SDK'?(candidate?'Lower holdout error. The next estimate applies only to the uploaded agent.':'No improvement over the baseline. Treat the comparison as exploratory.'):candidate?'Lower error on this split. A separate personal estimate will appear on matching live checks until refresh or reset.':'The personal model did not beat the baseline. No personal score enabled.'
  }
  $('autoFit').onchange=render
@@ -248,10 +254,20 @@
   if(!['Python','Browser'].includes(source))return
   const row=clean([{source,recorded_at:new Date().toISOString(),outcome:status,attempts,latency_ms:ms}])[0]
   if(!row)return
+  if(pending&&pending.source===source){
+   const y=failed(row)
+   forward.push({model:(pending.p-y)**2,baseline:(pending.base-y)**2,y})
+   pending=null
+   forward=forward.slice(-5000)
+   $('prospective').textContent='Future checks since fit: '+forward.length+' · incidents '+forward.reduce((s,r)=>s+r.y,0)+
+    ' · Brier '+mean(forward.map(r=>r.model)).toFixed(4)+' · baseline '+mean(forward.map(r=>r.baseline)).toFixed(4)+
+    ' · descriptive only, small samples can mislead'
+  }
   if($('collect').checked){data.local.push(row);data.local=data.local.slice(-5000);render()}
   if(candidate?.source===source)candidate.window=[...candidate.window.slice(-4),row]
  })
  window.addEventListener('pre-check',e=>{
+  pending=candidate?.source===e.detail?{p:candidate.predict(features(candidate.window)),base:candidate.base,source:e.detail}:null
   $('personal').textContent=candidate?.source===e.detail?'Personal estimate · '+(100*candidate.predict(features(candidate.window))).toFixed(1)+'% · experimental':''
  })
  render()

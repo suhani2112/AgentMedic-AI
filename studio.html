@@ -7,6 +7,7 @@
 <form id="taskForm">
 <h2 id="taskTitle"></h2>
 <p id="taskInfo"></p>
+<label id="routeBox" hidden>Public metadata route<select id="publicRoute"><option value="browser">Direct browser read · no Python startup</option><option value="server">Python · LangGraph recovery</option></select></label>
 <label id="fileBox">Local files · 5 MB each, up to 8 documents<input id="taskFile" type="file"></label>
 <label id="textBox">Or paste text<textarea rows="6" id="taskText" maxlength="1000000"></textarea></label>
 <label id="queryBox"><span id="queryLabel"></span><input id="taskQuery" maxlength="120"></label>
@@ -22,6 +23,10 @@
 <button type="button" class="secondary" id="wipe">Delete saved document</button>
 </div>
 <label id="planLabel"><input type="checkbox" id="autoPlan"> Auto-plan a local evidence check</label>
+<div id="plannerOptions" hidden>
+<label>Planner<select id="planner"><option value="rules">Rules · instant</option><option value="qwen">Qwen · local, up to 1 GB</option></select></label>
+<label>Goal for the planner<input id="planGoal" maxlength="160" placeholder="Which column shows revenue?"></label>
+<p>Qwen may choose one of the first eight results for a local check or stop. Invalid plans use the rules.</p></div>
 <label id="chainLabel"><input type="checkbox" id="chain"> Send results to Document Q&amp;A</label>
 <label id="followLabel" hidden>Follow-up question (local)<input id="follow" maxlength="160"><select id="chainMode" aria-label="Handoff retrieval"><option value="keywords">Keyword handoff</option><option value="semantic">Semantic handoff · ~45 MB</option></select></label>
 <button id="taskRun">Run agent →</button>
@@ -171,7 +176,9 @@ function repaint(){
  $('saveReport').disabled=$('printReport').disabled=!r
  $('activity').replaceChildren(...logs.slice(0,20).map(s=>{const line=document.createElement('div');line.textContent=s;return line}))
 }
+$('publicRoute').value=location.hostname.endsWith('.hf.space')||location.protocol==='file:'?'browser':'server'
 function select(id){
+ $('routeBox').hidden=!['research','api'].includes(id)
  active=id
  const [title,label,,,help]=specs[id],t=tasks[id]
  $('taskTitle').textContent=title
@@ -184,7 +191,7 @@ function select(id){
  $('taskFile').accept=id==='analysis'?'.csv':'.txt,.md,.pdf,.docx,.csv'
  $('sourceOptions').hidden=id!=='document'
  $('planLabel').hidden=$('chainLabel').hidden=id==='document'
- $('autoPlan').checked=false
+ $('autoPlan').checked=false;$('plannerOptions').hidden=true;$('planGoal').value=''
  $('chain').disabled=false
  $('chain').checked=false
  $('followLabel').hidden=true
@@ -227,6 +234,7 @@ $('taskFile').onchange=async e=>{
  finally{t.busy=false;t.phase='Ready';repaint()}
 }
 $('autoPlan').onchange=()=>{
+ $('plannerOptions').hidden=!$('autoPlan').checked
  $('chain').disabled=$('autoPlan').checked
  if($('chain').disabled){$('chain').checked=false;$('followLabel').hidden=true}
 }
@@ -248,10 +256,69 @@ $('wipe').onclick=async()=>{
 }
 $('printReport').onclick=()=>window.print()
 $('example').onclick=()=>{tasks[active].sources=[];tasks[active].text=specs[active][3];tasks[active].q=specs[active][2];select(active)}
+async function directRead(id,q){
+ const api=id==='api',provider=api?'PyPI':'Crossref'
+ const normalize=s=>s.toLowerCase().replace(/[-_.]+/g,'-')
+ if(api&&!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(q))throw Error('Invalid Python package name')
+ const url=api?'https://pypi.org/pypi/'+normalize(q)+'/json':
+  'https://api.crossref.org/works?query.title='+encodeURIComponent(q)+'&rows=3&select=title,DOI,abstract'
+ const res=await fetch(url,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)})
+ if(!res.ok)throw Error(provider+' returned HTTP '+res.status+'. Check access and limits before retrying.')
+ const reader=res.body.getReader(),decoder=new TextDecoder()
+ let raw='',size=0
+ while(true){
+  const {value,done}=await reader.read()
+  if(done)break
+  size+=value.length
+  if(size>4000000){await reader.cancel();throw Error('Metadata exceeds 4 MB.')}
+  raw+=decoder.decode(value,{stream:true})
+ }
+ const data=JSON.parse(raw+decoder.decode()),evidence=[]
+ if(api){
+  const info=data?.info
+  if(typeof info?.name==='string'&&normalize(info.name)===normalize(q)&&typeof info.version==='string'&&/^[0-9][A-Za-z0-9.+!_-]{0,79}$/.test(info.version))
+   evidence.push({title:info.name+' '+info.version,quote:String(info.summary||'Identity verified').slice(0,280),url:'https://pypi.org/project/'+normalize(q)+'/'})
+ }else{
+  for(const item of (data?.message?.items||[]).slice(0,3)){
+   const title=item?.title?.[0],doi=item?.DOI
+   if(typeof title!=='string'||!title.trim()||typeof doi!=='string'||!/^10\.\d{4,9}\/[^\s<>]{1,190}$/i.test(doi))continue
+   const excerpt=String(item.abstract||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,350)
+   evidence.push({title:title.slice(0,250),quote:excerpt||title.slice(0,250),url:'https://doi.org/'+doi.split('/').map(encodeURIComponent).join('/')})
+  }
+ }
+ if(!evidence.length)throw Error('No verified metadata from '+provider)
+ return {provider,evidence,status:'Verified',trace:['Direct browser read · '+provider,api?'Checked package identity and version':'Checked title and DOI format']}
+}
+function chooseEvidence(evidence,goal,t){
+ return new Promise((resolve,reject)=>{
+  const url=URL.createObjectURL(new Blob(['('+window.agentModel.toString()+')()'],{type:'text/javascript'}))
+  const w=new Worker(url,{type:'module'})
+  URL.revokeObjectURL(url)
+  const timer=setTimeout(()=>finish(null),300000)
+  function finish(value){
+   clearTimeout(timer);w.terminate();delete t.cancelPlan
+   if(value===null)reject(Error('Planner unavailable'))
+   else resolve(value)
+  }
+  t.cancelPlan=()=>finish(null)
+  w.onerror=()=>finish(null)
+  w.onmessage=({data})=>{
+   if('progress' in data){t.lines[1]='Loading Qwen · '+data.progress+'%';if(t===tasks[active])repaint();return}
+   const answer=data.answer?.trim()||''
+   if(!/^[0-8]$/.test(answer)||Number(answer)>evidence.length)return finish(null)
+   finish(Number(answer))
+  }
+  const choices=evidence.slice(0,8).map((e,i)=>(i+1)+'. '+e.title.slice(0,100)+' '+e.quote.slice(0,120))
+  w.postMessage({large:true,plan:true,prompt:'Choose the best evidence for the goal. Answer only with its number, or 0 for no relevant evidence. Goal: '+goal+'\n'+choices.join('\n')+'\nNumber:'})
+ })
+}
 $('taskForm').onsubmit=async e=>{
  e.preventDefault()
  const id=active,t=tasks[id],q=t.q.trim(),start=performance.now()
  const auto=id!=='document'&&$('autoPlan').checked
+ const useQwen=auto&&$('planner').value==='qwen'
+ const goal=$('planGoal').value.trim()||q||'Find a numeric total'
+ let selected=null
  let handoff=id!=='document'&&$('chain').checked
  let follow=$('follow').value.trim()
  const semantic=!auto&&(id==='document'?$('retrieval'):$('chainMode')).value==='semantic',save=$('remember').checked
@@ -288,10 +355,13 @@ $('taskForm').onsubmit=async e=>{
    }
   }
   else{
+   if($('publicRoute').value==='browser')r=await directRead(id,q)
+   else{
    const endpoint=location.hostname.endsWith('.hf.space')?'https://agentmedic-ai.onrender.com/agents':'/agents'
    const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:id,query:q}),signal:AbortSignal.timeout(65000)})
    if(!res.ok)throw Error(res.status===422?'Check the topic or package format.':res.status===429?'Rate limit reached. Wait before retrying.':'Service unavailable. Try again later.')
    r=await res.json()
+   }
    r.summary=r.evidence.length?(id==='api'?r.evidence[0].title:r.evidence.length+' research sources · '+r.provider):'No verified result'
    if(id==='research'&&r.evidence.length){
     const lead=r.evidence.find(e=>e.quote!==e.title)
@@ -303,17 +373,30 @@ $('taskForm').onsubmit=async e=>{
  }
  if(tasks[id]!==t)return
  if(auto&&r.status!=='Review'&&r.evidence.length){
-  const target=id==='analysis'?r.evidence.find(e=>e.quote.includes(' · mean ')):
+  let target=id==='analysis'?r.evidence.find(e=>e.quote.includes(' · mean ')):
    id==='research'?r.evidence.find(e=>e.quote!==e.title):r.evidence[0]
+  if(useQwen){
+   t.lines.push('Planning locally with Qwen…');repaint()
+   try{
+    const choice=await chooseEvidence(r.evidence,goal,t)
+    if(tasks[id]!==t)return
+    selected=target=choice?r.evidence[choice-1]:null
+    r.trace.push(choice?'Qwen selected evidence '+choice:'Qwen stopped · no matching evidence')
+    if(!choice){r.status='Review';r.summary='Planner found no suitable evidence'}
+   }catch{
+    if(tasks[id]!==t)return
+    r.trace.push('Qwen unavailable or invalid choice · using rule planner')
+   }
+  }
   if(target){
-   follow=(id==='analysis'?target.title+' mean':target.title).slice(0,120)
+   follow=(selected?target.title+' '+target.quote:id==='analysis'?target.title+' mean':target.title).slice(0,120)
    handoff=true
    r.trace.push('Planner · selected '+(id==='analysis'?'numeric column':id==='research'?'abstract':'package')+' → local source check')
   }else r.trace.push('Planner · no suitable follow-up evidence, kept initial result')
  }
  if(handoff&&r.status!=='Review'&&r.evidence.length){
   const doc=tasks.document
-  const corpus=r.evidence.map(e=>e.title+' — '+e.quote).join('\n')
+  const corpus=(selected?[selected]:r.evidence).map(e=>e.title+' — '+e.quote).join('\n')
   if(doc.busy){r.trace.push('Document agent busy · handoff skipped');r.status='Review'}
   else{
    doc.busy=true;doc.phase='Running';doc.lines=['Received evidence from '+specs[id][0]];doc.result=null;doc.draft=''
@@ -406,6 +489,7 @@ $('generate').onclick=()=>{
 $('forget').onclick=()=>{
  if(!confirm('Clear all studio inputs, evidence and activity in this tab? Analytics counts are separate.'))return
  clearTimeout(deadline);worker?.terminate();worker=null
+ for(const t of Object.values(tasks))t.cancelPlan?.()
  for(const [id,s] of Object.entries(specs))tasks[id]={q:s[2],text:s[3],runs:[],lines:[],phase:'Ready'}
  $('sdkFile').value='';$('sdkResult').replaceChildren();logs=[];select(active)
 }

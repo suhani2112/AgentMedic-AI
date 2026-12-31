@@ -14,6 +14,10 @@
 <label><input type="checkbox" id="research" disabled> Flag future live reads for my training dataset</label>
 <p>Controlled tests are excluded. Training is not automatic. Export includes only opted-in live rows from the latest 200 saved runs.</p>
 <nav><button class="secondary" id="reloadCloud">Refresh</button><button class="secondary" id="dataset">Export training JSON</button><button class="secondary" id="signout">Sign out</button></nav>
+<details><summary>Private document sync</summary>
+<p>Upload the collection saved by Semantic search, including extracted text, file names and vectors. One snapshot per account. Avoid sensitive documents. Sign-out leaves local copies on this device.</p>
+<nav><button id="pushDocs">Upload saved collection</button><button id="pullDocs" class="secondary">Restore to device</button><button id="dropDocs" class="secondary">Delete cloud copy</button></nav>
+<output id="syncResult" aria-live="polite"></output></details>
 <div id="cloudList"></div>
 </div>
 <output id="message" aria-live="polite"></output>
@@ -38,6 +42,7 @@
  const say=t=>$('message').textContent=t
  const base='/rest/v1/agent_runs'
  function logout(){
+  $("syncResult").textContent=""
   clearTimeout(expiry);seq++;session=null;rows=[]
   window.dispatchEvent(new CustomEvent("cloud-training",{detail:[]}))
   $('identity').textContent='Signed out'
@@ -56,6 +61,46 @@
   }
   const text=await r.text()
   return text?JSON.parse(text):null
+ }
+ function validate(doc){
+  if(typeof doc?.text!=='string'||doc.text.length>1000000||!Array.isArray(doc.vectors)||
+    !doc.vectors.length||doc.vectors.length>120||
+    !doc.vectors.every(v=>Array.isArray(v)&&v.length===384&&v.every(Number.isFinite))||
+    (doc.sources!==undefined&&(!Array.isArray(doc.sources)||doc.sources.length>8||
+      !doc.sources.every(s=>typeof s.name==='string'&&Number.isInteger(s.end)&&s.end<=doc.text.length&&s.end>=0))))
+   throw Error('No valid semantic collection. Save one in Document Q&A first.')
+  return {text:doc.text,vectors:doc.vectors,sources:doc.sources||[]}
+ }
+ const buttons=['pushDocs','pullDocs','dropDocs']
+ for(const id of buttons)$(id).onclick=async()=>{
+  const current=session,endpoint='/rest/v1/agent_collections'
+  if(!current?.user.id)return
+  const own=endpoint+'?owner_id=eq.'+encodeURIComponent(current.user.id)
+  const info=$('syncResult')
+  buttons.forEach(k=>$(k).disabled=true)
+  try{
+   info.textContent='Checking collection…'
+   const saved=await api(own+'&select='+(id==='pullDocs'?'snapshot':'owner_id'))
+   if(session!==current)return
+   info.textContent=''
+   if(id==='pushDocs'){
+    const snapshot=validate(await workstation.memory('read'))
+    if(session!==current||!confirm('Upload saved text, file names and vectors to your account? This replaces the previous cloud collection.'))return
+    await api(saved.length?own:endpoint,saved.length?'PATCH':'POST',{snapshot})
+    if(session===current)info.textContent='Collection uploaded.'
+   }else if(!saved.length)info.textContent='No cloud collection yet.'
+   else if(id==='pullDocs'){
+    const snapshot=validate(saved[0].snapshot)
+    if(!confirm('Replace the saved collection on this device? It stays here after sign-out.'))return
+    await workstation.memory('save',snapshot)
+    if(session===current)info.textContent='Restored. Open Agent studio → Document Q&A → Load saved document.'
+   }else{
+    if(!confirm('Delete your cloud collection? Local copies will remain.'))return
+    await api(own,'DELETE')
+    if(session===current)info.textContent='Cloud collection deleted.'
+   }
+  }catch(e){if(session===current)info.textContent=e.message||'Sync failed. Try again.'}
+  finally{buttons.forEach(k=>$(k).disabled=false)}
  }
  function fail(e){say(e.name==='Error'?e.message:'Cloud unavailable. Local checks still work.')}
  async function refresh(){

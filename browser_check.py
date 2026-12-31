@@ -101,6 +101,7 @@ with sync_playwright() as p:
     check("normal")
     assert "Personal estimate" in page.inner_text("#personal")
     page.click("#trainingTab")
+    assert "since fit: 1" in page.inner_text("#prospective")
     fixture(lambda i: i%2 if i<80 else i>=92)
     page.click("#fit")
     assert "did not beat" in page.inner_text("#finding")
@@ -110,6 +111,14 @@ with sync_playwright() as p:
     assert not errors, errors
     page.click("#studioTab")
     assert page.evaluate("document.body.scrollWidth <= 390")
+    page.route("https://pypi.org/**",lambda r:r.fulfill(json={"info":{"name":"requests","version":"2.1"}},headers={"Access-Control-Allow-Origin":"*"}))
+    page.route("https://api.crossref.org/**",lambda r:r.fulfill(json={"message":{"items":[{"title":["Evidence"],"DOI":"10.1234/test"}]}},headers={"Access-Control-Allow-Origin":"*"}))
+    for card, title in [("api","requests 2.1"),("research","Evidence")]:
+        page.click("#"+card+"Card")
+        page.select_option("#publicRoute","browser")
+        page.click("#taskRun")
+        page.wait_for_function("!document.querySelector('#taskRun').disabled")
+        assert title in page.inner_text("#evidence")
     page.click("#analysisCard")
     page.fill("#taskText",'City;Orders\n"Jaipur; RJ";10\nMumbai;12')
     page.click("#taskRun")
