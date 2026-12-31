@@ -1,0 +1,211 @@
+<style>
+[hidden]{display:none!important}#tabs{justify-content:flex-start;margin:22px 0;gap:8px}
+#tabs button{width:auto;margin:0;font-size:14px;background:#192a40;color:#aec3dd}
+#tabs button[aria-pressed=true]{color:#072b26;background:#62e2c1}
+#lab h1{margin-top:0}#live h1{margin:10px 0;line-height:1.1}
+#live main{grid-template-columns:minmax(0,4fr) minmax(0,6fr)}#live section{overflow-wrap:anywhere}
+#live h2{font-size:19px}#live p{font-size:14px;margin:8px 0 18px}
+#live .secondary{background:#253951;color:#e1f2ff}
+#live small{letter-spacing:1px}#events{font-size:14px;padding-left:22px}
+#events li{border-bottom:1px solid #27394e}#answer{font-size:22px;display:block;margin:10px 0}
+#guide{padding:16px;border-radius:12px;background:#0b1725;white-space:pre-line}
+#logbook{margin:18px 0}#logbook p{margin:0;padding:10px 0;border-bottom:1px solid #27394e}
+@media(max-width:700px){#live main{grid-template-columns:1fr}#live h1{font-size:35px}}
+</style>
+<nav id="tabs"><button id="liveTab" aria-pressed="true">Live agent</button><button id="labTab" aria-pressed="false">Recovery lab</button></nav>
+<div id="live">
+<small>01 / PACKAGE MONITOR</small>
+<h1>Watch a tool call recover</h1>
+<p>Check a public npm package version. The agent reads metadata only. It never installs packages.</p>
+<main>
+<form id="lookup">
+<h2>Run a check</h2>
+<label>Public npm package<input id="pkg" value="express" maxlength="80" required autocomplete="off" pattern="[a-z0-9][a-z0-9._\-]{0,79}" title="Lowercase unscoped npm name, e.g. react"></label>
+<label>First read<select id="mode">
+<option value="normal">Live registry</option>
+<option value="timeout">Test · first read times out</option>
+<option value="invalid">Test · wrong package returned</option>
+<option value="denied">Test · permission denied</option>
+<option value="offline">Test · both sources unavailable</option>
+</select></label>
+<button id="start">Check version →</button>
+<p>Public names go to npm and, if needed, jsDelivr. A backup version may lag the registry. Use public names only.</p>
+<small>PRE-CALL RISK</small>
+<p id="risk">A live baseline needs one normal run. Models trained on synthetic data.</p>
+</form>
+<section aria-live="polite">
+<nav><small>EXECUTION TRACE</small><b id="phase">Ready</b></nav>
+<strong id="answer">Waiting for a read</strong>
+<ol id="events"></ol>
+<div id="guide">The matching runbook will appear here.</div>
+<button id="explain" class="secondary" disabled>Select guidance with local AI</button>
+<p id="note">Optional SmolLM2 download on first use (about 205 MB). Runs on your device. Generated text can be wrong and cannot trigger actions.</p>
+</section>
+</main>
+<section id="logbook"><nav><h2>Session history</h2><a href="#" id="download">Export JSON ↓</a></nav>
+<div id="timeline"><p>Runs are kept in this tab until refresh. Test faults are excluded from live predictions.</p></div>
+</section>
+</div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id)
+const history=[]
+let context='',worker=null,deadline
+for(const id of ['live','lab']) $(id+'Tab').onclick=()=>{
+ for(const name of ['live','lab']){
+  $(name).hidden=id!==name
+  $(name+'Tab').setAttribute('aria-pressed',String(id===name))
+ }
+}
+function search(query){
+ const tokens=query.toLowerCase().match(/[a-z0-9]+/g)||[]
+ const q=kb.terms.map((term,i)=>tokens.filter(t=>t===term).length*kb.idf[i])
+ const norm=Math.hypot(...q)||1
+ const found=kb.guides.map(g=>({...g,score:g.vector.reduce((v,x,i)=>v+x*q[i],0)/norm}))
+  .filter(g=>g.score>0).sort((a,b)=>b.score-a.score).slice(0,2)
+ return (found.length?found:kb.guides.slice(-1)).map(g=>'['+g.id+'] '+g.body).join('\n')
+}
+const log=t=>{const li=document.createElement('li');li.textContent=t;$('events').append(li)}
+async function read(name,source,fault){
+ if(fault==='timeout'||fault==='offline')throw Error('timeout')
+ if(fault==='denied')throw Error('permission denied')
+ const url=source==='npm'?'https://registry.npmjs.org/'+name+'/latest':'https://cdn.jsdelivr.net/npm/'+name+'@latest/package.json'
+ const controller=new AbortController()
+ const timer=setTimeout(()=>controller.abort(),8000)
+ try{
+  let doc
+  if(fault==='invalid')doc={name:'!wrong',version:'1.0.0'}
+  else{
+   const res=await fetch(url,{signal:controller.signal,credentials:'omit',redirect:'error',cache:'no-store'})
+   if([401,403].includes(res.status))throw Error('permission denied')
+   if(res.status===429)throw Error('rate limit')
+   if(res.status===404)throw Error('package not found')
+   if(res.status>=500)throw Error('server outage')
+   if(!res.ok)throw Error('unsupported error')
+   const reader=res.body.getReader(),decoder=new TextDecoder()
+   let text='',size=0
+   while(true){
+    const {value,done}=await reader.read()
+    if(done)break
+    size+=value.length
+    if(size>524288){await reader.cancel();throw Error('invalid response')}
+    text+=decoder.decode(value,{stream:true})
+   }
+   doc=JSON.parse(text+decoder.decode())
+  }
+  if(doc?.name!==name||typeof doc.version!=='string'||!/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?$/.test(doc.version))throw Error('invalid schema')
+  return doc.version
+ }catch(e){
+  if(controller.signal.aborted)throw Error('timeout')
+  if(e instanceof TypeError)throw Error('network unavailable')
+  if(e instanceof SyntaxError)throw Error('invalid JSON')
+  throw e
+ }finally{clearTimeout(timer)}
+}
+$('lookup').onsubmit=async e=>{
+ e.preventDefault()
+ if($('start').disabled)return
+ if(worker){worker.terminate();worker=null;clearTimeout(deadline)}
+ const name=$('pkg').value,mode=$('mode').value
+ if(!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(name))return
+ $('start').disabled=$('explain').disabled=true
+ $('phase').textContent='Reading'
+ $('events').replaceChildren()
+ $('answer').textContent=name
+ $('guide').textContent='Checking response…'
+ $('note').textContent='Optional local model · about 205 MB on first use. Check generated advice.'
+ const prev=history.filter(r=>r.mode==='normal').slice(0,20)
+ let scores=null
+ if(prev.length){
+  const x=[prev.reduce((a,r)=>a+r.ms,0)/prev.length,prev[0].attempts-1,prev.filter(r=>r.faults.length).length/prev.length]
+  scores=Object.fromEntries(Object.entries(weights).map(([k,m])=>[k,predict(x,m)]))
+  $('risk').textContent=Object.entries(scores).map(([k,v])=>k+' '+(100*v).toFixed(1)+'%').join(' · ')+' · synthetic model estimates, uncalibrated'
+ }
+ const start=performance.now(),faults=[]
+ let status='Review',version='',source='npm',attempts=0
+ try{
+  for(let i=0;i<2;i++){
+   attempts++
+   const injected=i===0||mode==='offline'?mode:'normal'
+   log(source+' · '+(injected==='normal'?'live read':'injected '+injected))
+   try{
+    version=await read(name,source,injected)
+    log('Verified package name and version format')
+    status=i?'Recovered':'Verified'
+    break
+   }catch(err){
+    faults.push(err.message)
+    log(err.message)
+    if(i||!['invalid schema','invalid JSON','invalid response','network unavailable','server outage','timeout'].includes(err.message))break
+    source='jsDelivr'
+   }
+  }
+  const ms=Math.round(performance.now()-start)
+  const guide=search(faults.join(' ')||'healthy')
+  $('guide').textContent=guide
+  $('phase').textContent=status
+  $('answer').textContent=version?name+'@'+version+' · '+source:'Stopped for review'
+  context={status,signal:faults.join(', ')||'healthy',guide}
+  history.unshift({at:new Date().toISOString(),name,mode,status,attempts,ms,source,version,faults,scores,guide})
+  history.splice(100)
+  $('timeline').replaceChildren(...history.slice(0,8).map(r=>{
+   const p=document.createElement('p')
+   p.textContent=[r.name,r.mode==='normal'?'live':'test / '+r.mode,r.status,r.version,r.ms+' ms'].filter(Boolean).join(' · ')
+   return p
+  }))
+ }finally{$('start').disabled=false;$('explain').disabled=!context}
+}
+$('download').onclick=e=>{
+ e.preventDefault()
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(history,null,2)],{type:'application/json'}))
+ a.download='agentmedic-runs.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+function runModel(){
+ self.onmessage=async({data})=>{
+  try{
+   const cdn='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/'
+   const {pipeline,env}=await import(cdn+'transformers.min.js')
+   env.allowLocalModels=false
+   env.backends.onnx.wasm.numThreads=1
+   env.backends.onnx.wasm.wasmPaths=cdn
+   const model=await pipeline('text-generation','onnx-community/SmolLM2-135M-Instruct-ONNX',{
+    device:'wasm',dtype:'q4',progress_callback:p=>{
+     if(p.status==='progress'&&p.progress)self.postMessage({progress:Math.round(p.progress)})
+    }})
+   const prompt='Incident: '+data.signal+'. Outcome: '+data.status+'. Copy the most relevant sentence exactly from this guide: '+data.guide
+   const out=await model([{role:'user',content:prompt}],{max_new_tokens:45,do_sample:false})
+   self.postMessage({answer:out[0].generated_text.at(-1).content})
+  }catch{self.postMessage({error:true})}
+ }
+}
+$('explain').onclick=()=>{
+ $('explain').disabled=true
+ $('note').textContent='Preparing local model… You can still run another check.'
+ const finish=message=>{
+  clearTimeout(deadline)
+  if(worker)worker.terminate()
+  worker=null
+  $('note').textContent=message
+  $('explain').disabled=false
+ }
+ const fallback=()=>finish('Local model unavailable. Use the verified runbook above.')
+ try{
+  const url=URL.createObjectURL(new Blob(['('+runModel.toString()+')()'],{type:'text/javascript'}))
+  const active=worker=new Worker(url,{type:'module'})
+  URL.revokeObjectURL(url)
+  deadline=setTimeout(fallback,150000)
+  active.onerror=()=>{if(active===worker)fallback()}
+  active.onmessage=({data})=>{
+   if(active!==worker)return
+   if(data.error)return fallback()
+   if('progress' in data){$('note').textContent='Loading model asset · '+data.progress+'%';return}
+   const sentences=context.guide.replace(/\[[A-Z]+\] /g,'').split(/(?<=\.)\s+/)
+   const match=sentences.find(x=>x.length>5&&data.answer.includes(x))
+   finish(match?'AI selection · '+match:'No matching quote generated. Use the verified runbook above.')
+  }
+  active.postMessage(context)
+ }catch{fallback()}
+}
+})()
+</script>

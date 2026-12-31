@@ -7,6 +7,7 @@ from langchain_core.prompts import PromptTemplate
 from langgraph.graph import START, END, StateGraph
 from sklearn.feature_extraction.text import TfidfVectorizer
 from model import forecast
+from knowledge import store
 
 BOOK = {
     "retry": "Timeout upstream deadline exceeded. Retry the read once.",
@@ -74,7 +75,9 @@ def retrieve(s):
     action = list(BOOK)[scores.argmax()] if scores.max() > .1 else "stop"
     if "permission" in s["error"]:
         action = "stop"
-    return dict(action=action, reference=BOOK[action], trace=s["trace"] + ["Runbook · " + action])
+    matches = store.search(s["error"])
+    context = " ".join(f"[{key}] {body}" for _, key, body in matches)
+    return dict(action=action, reference=BOOK[action] + " " + context, trace=s["trace"] + ["Runbook · " + action])
 
 
 graph = StateGraph(State)

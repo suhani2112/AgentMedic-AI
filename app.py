@@ -59,3 +59,26 @@ def recent():
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='runs'").fetchone():
             return []
         return [json.loads(row[0]) for row in db.execute("SELECT body FROM runs ORDER BY id DESC LIMIT 20")]
+
+
+@app.get("/packages/{name}")
+def package(name: str):
+    """Fetch metadata only. Never run provider code or accept a caller-supplied URL."""
+    import httpx
+    from fastapi import HTTPException
+    from package_agent import lookup, NAME
+    from monitor import Monitor
+    if not NAME.fullmatch(name):
+        raise HTTPException(422, "Expected an unscoped lowercase package name")
+    monitor = Monitor(os.getenv("TELEMETRY_PATH", "telemetry.db"))
+    scores = []
+    try:
+        with httpx.Client() as client:
+            data = lookup(name, monitor, client, scores.append)
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        raise HTTPException(code if code in (404, 429) else 502,
+                            "Registry declined the read. No metadata accepted.") from exc
+    except (httpx.HTTPError, ValueError, ConnectionError, TimeoutError) as exc:
+        raise HTTPException(502, "Unable to verify metadata. Review the source.") from exc
+    return {"result": data, "prior_risk": scores[0], "training": "synthetic"}

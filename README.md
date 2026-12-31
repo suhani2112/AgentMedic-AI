@@ -8,7 +8,19 @@ app_port: 7860
 ---
 # AgentMedic-AI
 
-A fault-injection lab for a read-only inventory agent. Run a transient timeout, then a persistent outage. Both use the same retry policy. Only a verified stock value counts as recovery.
+[Launch live agent](https://suhani2112-agentmedic-ai.static.hf.space/) · [CI and deployment](https://github.com/suhani2112/AgentMedic-AI/actions)
+
+## Try a real tool call
+
+Use Live agent with a public, unscoped npm name such as express. Inspect the verified version, then select the wrong-package test. The first response is deliberately invalid. The browser discards it and makes a real read from jsDelivr. Try permission denied to see a hard stop. The inspector checks identity and version format only. A mirror can lag npm. No dependencies are installed. A blocked network, missing package or unavailable backup can prevent a result.
+
+The public site is browser-based. Normal runs feed subsequent risk estimates. Fault injection stays out of that baseline. Export up to 100 session traces before refreshing. Only use public names. The providers see requests and your network address.
+
+Eight curated guides are stored as TF-IDF vectors in an in-memory SQLite table and exported for exact cosine retrieval. The optional SmolLM2-135M-Instruct ONNX Q4 worker uses Transformers.js and downloads about 205 MB from Hugging Face and jsDelivr on first use. Only an exact sentence from retrieved guidance is displayed. Slow, offline or low-memory devices can use the runbook without inference. Generated output never controls repairs.
+
+## Recovery lab
+
+Switch to Recovery lab for a read-only inventory agent. Run a transient timeout, then a persistent outage. Both use the same retry policy. Only a verified stock value counts as recovery.
 
 ## Run locally
 
@@ -19,6 +31,8 @@ python -m pip install -r requirements.txt
 python -m unittest -v
 python -m uvicorn app:app --port 7860
 ```
+
+For an actual read run `python package_agent.py express` or GET /packages/express on the local API. For the public browser UI run `python export_demo.py` followed by `python -m http.server 8080 --directory site --bind 127.0.0.1`. The Python API is separate from the public static build. Keep this unauthenticated API on localhost.
 
 Alternatively run `docker compose up --build`. Open [the dashboard](http://localhost:7860) or [interactive API](http://localhost:7860/docs).
 
@@ -44,7 +58,7 @@ POST /predict accepts latency_ms, retries and error_rate (fraction from 0 to 1).
 
 Run `python model.py` to reproduce [evaluation](evaluation.txt). Logistic regression and a two-hidden-layer neural network fit 4,000 generated windows at startup. A separate seed produces 1,000 holdout windows. Higher AUROC means better ranking. Lower Brier score means smaller probability error. The neural model ranks slightly better but has slightly higher probability error. Neither has been validated on production traces. Injected faults are selected independently of the forecast. History is for inspection and does not retrain the models.
 
-## Public replay demo
+## Deployment
 
 [Open AgentMedic AI](https://huggingface.co/spaces/suhani2112/AgentMedic-AI)
 
@@ -72,4 +86,11 @@ def checked_inventory(primary, replica):
         fallback=replica, on_forecast=print)
 ```
 
-Pass zero-argument callables for primary and replica. The first prediction is None. Later calls score recent latency, last retry count and fault frequency using synthetic models. This is advisory only. For built-in TimeoutError or ConnectionError, a single repair is chosen by smoothed success rate over the last 20 calls for the same tool and fault. Invalid values can only use the replica. Other exceptions propagate. The SQLite telemetry.db file retains timing, label, exception class, action and outcome locally. Rotate it as needed. Run python -m unittest -v to exercise the feedback loop. No hosted Python agent or live LLM is connected.
+Pass zero-argument callables for primary and replica. The first prediction is None. Later calls score recent latency, last retry count and fault frequency using synthetic models. This is advisory only. For built-in TimeoutError or ConnectionError, a single repair is chosen by smoothed success rate over the last 20 calls for the same tool and fault. Invalid values can only use the replica. Other exceptions propagate. The SQLite telemetry.db file retains timing, label, exception class, action and outcome locally. Rotate it as needed. Run python -m unittest -v to exercise the feedback loop. The hosted UI executes browser tools independently of this Python adapter.
+
+
+## Evaluation and limitations
+
+Run `python benchmark.py` for [retrieval and recovery checks](benchmark.txt). The hand-authored probes include a missed paraphrase, 'request took too long'. The 28-case mock HTTP grid tests identity mismatch, timeout, gateway failure, rate limits and access refusal. The 21 escalations include repeated stop cases with different unused second responses. These checks measure policy behavior, not reliability on real traffic.
+
+To test the exported UI, install Playwright and Chrome, export the site and run `python browser_check.py`. Set CHROME_BIN for a nonstandard browser path. CI checks desktop Chrome at mobile width with controlled responses, then checks the public site with live npm and jsDelivr reads. The optional model is outside CI. No production uptime, model accuracy or cross-browser guarantee is implied.

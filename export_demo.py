@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from engine import agent
+from knowledge import store
 from model import models
 
 out = Path("site")
@@ -52,6 +53,10 @@ html = html.replace("<script>", "<script>" + script).replace(" const runs=await 
 html = html[:html.index(" const r=await fetch")] + " replay(data)\n" + html[html.index(" await refresh()"):]
 html = html.replace("</main>", "</main>" + Path("inspect.html").read_text())
 assert "fetch(" not in html
+html = html.replace("<h1>", Path("live.html").read_text() + '<div id="lab" hidden><h1>', 1)
+html = html.replace("</html>", "</div></html>")
+html = html.replace("const cases=", "const kb=" + json.dumps(store.export()) + ";const cases=")
+html = html.replace("AgentMedic AI • Recovery lab", "AgentMedic AI • Live tool monitor")
 (out / "index.html").write_text(html)
 (out / "README.md").write_text("""---
 title: AgentMedic AI
@@ -61,5 +66,5 @@ colorTo: green
 sdk: static
 app_file: index.html
 ---
-Interactive model inference and recorded graph traces. [Source](https://github.com/suhani2112/AgentMedic-AI)
+Live browser metadata checks, local model inference and recorded graph traces. [Source](https://github.com/suhani2112/AgentMedic-AI)
 """)
